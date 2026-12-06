@@ -1,0 +1,286 @@
+#include "app_matter.hpp"
+
+#include "cn105_uart.hpp"
+
+#include <app/server/CommissioningWindowManager.h>
+#include <app/server/Server.h>
+#include <esp_log.h>
+#include <esp_matter_console.h>
+#include <platform/CHIPDeviceLayer.h>
+#include <setup_payload/OnboardingCodesUtil.h>
+#if CHIP_DEVICE_CONFIG_ENABLE_THREAD
+#include <platform/ESP32/OpenthreadLauncher.h>
+#endif
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <new>
+
+using namespace chip::app::Clusters;
+using namespace esp_matter;
+
+namespace app {
+namespace {
+constexpr const char *kTag = "matter_cn105";
+constexpr uint32_t kCustomClusterId = 0xFFF1FC00;
+constexpr uint32_t kConnectedAttr = 0x0000;
+constexpr uint32_t kCompressorAttr = 0x0001;
+constexpr uint32_t kPowerAttr = 0x0002;
+constexpr uint32_t kEnergyAttr = 0x0003;
+constexpr uint32_t kRuntimeAttr = 0x0004;
+constexpr uint32_t kOutsideTempAttr = 0x0005;
+constexpr uint32_t kErrorAttr = 0x0006;
+constexpr uint32_t kFanCodeAttr = 0x0007;
+constexpr uint32_t kVaneCodeAttr = 0x0008;
+
+uint16_t thermostat_endpoint_id = 0;
+std::atomic<bool> publishing{false};
+
+#if CHIP_DEVICE_CONFIG_ENABLE_THREAD
+#define CN105_OT_RADIO_CONFIG() { .radio_mode = RADIO_MODE_NATIVE }
+#define CN105_OT_HOST_CONFIG() { .host_connection_mode = HOST_CONNECTION_MODE_NONE }
+#define CN105_OT_PORT_CONFIG() { .storage_partition_name = "nvs", .netif_queue_size = 10, .task_queue_size = 10 }
+#endif
+
+std::optional<cn105::Mode> mode_from_matter(uint8_t value) {
+    switch (value) {
+    case 1: return cn105::Mode::Auto;
+    case 3: return cn105::Mode::Cool;
+    case 4: return cn105::Mode::Heat;
+    case 7: return cn105::Mode::Fan;
+    case 8: return cn105::Mode::Dry;
+    default: return std::nullopt;
+    }
+}
+
+uint8_t mode_to_matter(cn105::Mode mode) {
+    switch (mode) {
+    case cn105::Mode::Auto: return 1;
+    case cn105::Mode::Cool: return 3;
+    case cn105::Mode::Heat: return 4;
+    case cn105::Mode::Fan: return 7;
+    case cn105::Mode::Dry: return 8;
+    }
+    return 0;
+}
+
+std::optional<cn105::Fan> fan_from_matter(uint8_t value) {
+    switch (value) {
+    case 1: return cn105::Fan::Speed1;
+    case 2: return cn105::Fan::Speed2;
+    case 3: return cn105::Fan::Speed4;
+    case 4: return cn105::Fan::Speed3;
+    case 5: return cn105::Fan::Auto;
+    default: return std::nullopt;
+    }
+}
+
+uint8_t fan_to_matter(cn105::Fan fan) {
+    switch (fan) {
+    case cn105::Fan::Auto: return 5;
+    case cn105::Fan::Quiet:
+    case cn105::Fan::Speed1: return 1;
+    case cn105::Fan::Speed2: return 2;
+    case cn105::Fan::Speed3: return 3;
+    case cn105::Fan::Speed4: return 3;
+    }
+    return 0;
+}
+
+void update_attribute(uint32_t cluster_id, uint32_t attribute_id, esp_matter_attr_val_t value) {
+    if (thermostat_endpoint_id) attribute::update(thermostat_endpoint_id, cluster_id, attribute_id, &value);
+}
+
+esp_err_t attribute_update(attribute::callback_type_t type, uint16_t endpoint_id, uint32_t cluster_id,
+                           uint32_t attribute_id, esp_matter_attr_val_t *value, void *) {
+    if (type != attribute::PRE_UPDATE || publishing || endpoint_id != thermostat_endpoint_id)
+        return ESP_OK;
+
+    cn105::ControlRequest request;
+    if (cluster_id == FanControl::Id && attribute_id == FanControl::Attributes::FanMode::Id) {
+        if (value->val.u8 == 0) request.power = cn105::Power::Off;
+        else {
+            const auto fan = fan_from_matter(value->val.u8);
+            if (!fan) return ESP_ERR_INVALID_ARG;
+            request.power = cn105::Power::On;
+            request.fan = *fan;
+        }
+    } else if (cluster_id != Thermostat::Id) {
+        return ESP_OK;
+    } else if (attribute_id == Thermostat::Attributes::SystemMode::Id) {
+        if (value->val.u8 == 0) request.power = cn105::Power::Off;
+        else {
+            const auto mode = mode_from_matter(value->val.u8);
+            if (!mode) return ESP_ERR_INVALID_ARG;
+            request.power = cn105::Power::On;
+            request.mode = *mode;
+        }
+    } else if (attribute_id == Thermostat::Attributes::OccupiedHeatingSetpoint::Id ||
+               attribute_id == Thermostat::Attributes::OccupiedCoolingSetpoint::Id) {
+        if (value->val.i16 < 1600 || value->val.i16 > 3100) return ESP_ERR_INVALID_ARG;
+        request.target_temperature_c = value->val.i16 / 100.0f;
+    } else {
+        return ESP_OK;
+    }
+    return cn105_enqueue(request) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+esp_err_t identify(identification::callback_type_t, uint16_t, uint8_t, uint8_t, void *) {
+    ESP_LOGI(kTag, "Identify requested");
+    return ESP_OK;
+}
+
+void device_event(const ChipDeviceEvent *event, intptr_t) {
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
+        event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started &&
+        chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+        PrintOnboardingCodes(chip::RendezvousInformationFlag::kBLE);
+    }
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kCommissioningComplete)
+        ESP_LOGI(kTag, "Matter commissioning complete");
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kFabricRemoved &&
+        chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+        auto &manager = chip::Server::GetInstance().GetCommissioningWindowManager();
+        if (!manager.IsCommissioningWindowOpen()) {
+            const auto error = manager.OpenBasicCommissioningWindow(chip::System::Clock::Seconds16(300),
+                                                                     chip::CommissioningWindowAdvertisement::kDnssdOnly);
+            if (error != CHIP_NO_ERROR) ESP_LOGW(kTag, "Could not reopen the Matter commissioning window");
+        }
+    }
+}
+
+void publish_work(intptr_t context) {
+    std::unique_ptr<cn105::State> state(reinterpret_cast<cn105::State *>(context));
+    publishing = true;
+    if (state->room_temperature_c) {
+        const auto value = esp_matter_nullable_int16(static_cast<int16_t>(std::lround(*state->room_temperature_c * 100)));
+        update_attribute(Thermostat::Id, Thermostat::Attributes::LocalTemperature::Id, value);
+    }
+    if (state->power && *state->power == cn105::Power::Off) {
+        update_attribute(Thermostat::Id, Thermostat::Attributes::SystemMode::Id, esp_matter_enum8(0));
+    } else if (state->mode) {
+        update_attribute(Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
+                         esp_matter_enum8(mode_to_matter(*state->mode)));
+    }
+    if (state->target_temperature_c && state->mode) {
+        const int16_t target = static_cast<int16_t>(std::lround(*state->target_temperature_c * 100));
+        if (*state->mode == cn105::Mode::Heat) {
+            update_attribute(Thermostat::Id, Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
+                             esp_matter_int16(target));
+        } else if (*state->mode == cn105::Mode::Auto) {
+            update_attribute(Thermostat::Id, Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
+                             esp_matter_int16(target - 125));
+            update_attribute(Thermostat::Id, Thermostat::Attributes::OccupiedCoolingSetpoint::Id,
+                             esp_matter_int16(target + 125));
+        } else {
+            update_attribute(Thermostat::Id, Thermostat::Attributes::OccupiedCoolingSetpoint::Id,
+                             esp_matter_int16(target));
+        }
+    }
+    if (state->fan) {
+        const uint8_t fan_mode = state->power && *state->power == cn105::Power::Off ? 0 : fan_to_matter(*state->fan);
+        update_attribute(FanControl::Id, FanControl::Attributes::FanMode::Id, esp_matter_enum8(fan_mode));
+        const uint8_t percent = fan_mode == 0 ? 0 : fan_mode == 1 ? 25 : fan_mode == 2 ? 50 : 100;
+        update_attribute(FanControl::Id, FanControl::Attributes::PercentCurrent::Id, esp_matter_uint8(percent));
+        update_attribute(kCustomClusterId, kFanCodeAttr, esp_matter_nullable_uint8(static_cast<uint8_t>(*state->fan)));
+    }
+    if (state->operating && state->mode) {
+        uint16_t running_state = 0;
+        if (*state->operating) {
+            if (*state->mode == cn105::Mode::Heat) running_state = 0x0001;
+            else if (*state->mode == cn105::Mode::Cool) running_state = 0x0002;
+            else running_state = 0x0004;
+        }
+        update_attribute(Thermostat::Id, Thermostat::Attributes::ThermostatRunningState::Id,
+                         esp_matter_bitmap16(running_state));
+    }
+    if (state->vane)
+        update_attribute(kCustomClusterId, kVaneCodeAttr, esp_matter_nullable_uint8(static_cast<uint8_t>(*state->vane)));
+
+    update_attribute(kCustomClusterId, kConnectedAttr, esp_matter_bool(state->connected));
+    if (state->compressor_frequency_hz)
+        update_attribute(kCustomClusterId, kCompressorAttr, esp_matter_nullable_uint16(*state->compressor_frequency_hz));
+    if (state->input_power_w)
+        update_attribute(kCustomClusterId, kPowerAttr, esp_matter_nullable_uint32(*state->input_power_w));
+    if (state->energy_wh)
+        update_attribute(kCustomClusterId, kEnergyAttr, esp_matter_nullable_uint64(*state->energy_wh));
+    if (state->runtime_minutes)
+        update_attribute(kCustomClusterId, kRuntimeAttr, esp_matter_nullable_uint32(*state->runtime_minutes));
+    if (state->outside_temperature_c)
+        update_attribute(kCustomClusterId, kOutsideTempAttr,
+                         esp_matter_nullable_int16(static_cast<int16_t>(std::lround(*state->outside_temperature_c * 100))));
+    if (state->error_code)
+        update_attribute(kCustomClusterId, kErrorAttr, esp_matter_nullable_uint16(*state->error_code));
+    publishing = false;
+}
+}  // namespace
+
+esp_err_t matter_init() {
+    node::config_t node_config;
+    node_t *node = node::create(&node_config, attribute_update, identify);
+    if (!node) return ESP_FAIL;
+
+    endpoint::thermostat::config_t config;
+    config.thermostat.local_temperature = nullable<int16_t>(2000);
+    config.thermostat.control_sequence_of_operation = 4;
+    config.thermostat.system_mode = 0;
+    config.thermostat.features.heating.occupied_heating_setpoint = 2000;
+    config.thermostat.features.cooling.occupied_cooling_setpoint = 2400;
+    config.thermostat.feature_flags = cluster::thermostat::feature::heating::get_id() |
+                                      cluster::thermostat::feature::cooling::get_id() |
+                                      cluster::thermostat::feature::auto_mode::get_id();
+    endpoint_t *endpoint = endpoint::thermostat::create(node, &config, ENDPOINT_FLAG_NONE, nullptr);
+    if (!endpoint) return ESP_FAIL;
+    thermostat_endpoint_id = endpoint::get_id(endpoint);
+
+    cluster_t *thermostat = cluster::get(endpoint, Thermostat::Id);
+    cluster::thermostat::attribute::create_thermostat_running_state(thermostat, 0);
+
+    cluster::fan_control::config_t fan_config;
+    if (!cluster::fan_control::create(endpoint, &fan_config, CLUSTER_FLAG_SERVER)) return ESP_FAIL;
+
+    cluster_t *custom = cluster::create(endpoint, kCustomClusterId, CLUSTER_FLAG_SERVER);
+    if (!custom) return ESP_FAIL;
+    cluster::global::attribute::create_feature_map(custom, 0);
+    cluster::global::attribute::create_cluster_revision(custom, 1);
+    attribute::create(custom, kConnectedAttr, ATTRIBUTE_FLAG_NONE, esp_matter_bool(false));
+    attribute::create(custom, kCompressorAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint16(nullable<uint16_t>()));
+    attribute::create(custom, kPowerAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint32(nullable<uint32_t>()));
+    attribute::create(custom, kEnergyAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint64(nullable<uint64_t>()));
+    attribute::create(custom, kRuntimeAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint32(nullable<uint32_t>()));
+    attribute::create(custom, kOutsideTempAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_int16(nullable<int16_t>()));
+    attribute::create(custom, kErrorAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint16(nullable<uint16_t>()));
+    attribute::create(custom, kFanCodeAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint8(nullable<uint8_t>()));
+    attribute::create(custom, kVaneCodeAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint8(nullable<uint8_t>()));
+
+    ESP_LOGI(kTag, "Matter thermostat endpoint %u", thermostat_endpoint_id);
+#if CHIP_DEVICE_CONFIG_ENABLE_THREAD
+    esp_openthread_platform_config_t thread_config = {
+        .radio_config = CN105_OT_RADIO_CONFIG(),
+        .host_config = CN105_OT_HOST_CONFIG(),
+        .port_config = CN105_OT_PORT_CONFIG(),
+    };
+    set_openthread_platform_config(&thread_config);
+#endif
+    const esp_err_t error = esp_matter::start(device_event);
+#if CONFIG_ENABLE_CHIP_SHELL
+    if (error == ESP_OK) {
+        esp_matter::console::diagnostics_register_commands();
+        esp_matter::console::wifi_register_commands();
+        esp_matter::console::init();
+    }
+#endif
+    return error;
+}
+
+void matter_publish(const cn105::State &state) {
+    auto *copy = new (std::nothrow) cn105::State(state);
+    if (!copy) return;
+    if (chip::DeviceLayer::PlatformMgr().ScheduleWork(publish_work, reinterpret_cast<intptr_t>(copy)) != CHIP_NO_ERROR) {
+        delete copy;
+        ESP_LOGW(kTag, "Could not schedule the CN105 state update");
+    }
+}
+
+}  // namespace app

@@ -1,0 +1,146 @@
+#include "cn105/protocol.hpp"
+#include "cn105/session.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+int failures = 0;
+
+#define CHECK(expression) do { if (!(expression)) { \
+    std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #expression "\n"; ++failures; \
+} } while (false)
+
+void feed(cn105::FrameParser &parser, const std::vector<uint8_t> &bytes, std::optional<cn105::Frame> &result) {
+    for (uint8_t byte : bytes) {
+        auto frame = parser.feed(byte);
+        if (frame) result = frame;
+    }
+}
+
+std::vector<uint8_t> response(uint8_t command, std::array<uint8_t, 16> payload) {
+    std::vector<uint8_t> bytes{0xFC, command, 0x01, 0x30, 0x10};
+    bytes.insert(bytes.end(), payload.begin(), payload.end());
+    bytes.push_back(cn105::checksum(bytes.data(), bytes.size()));
+    return bytes;
+}
+
+void test_protocol() {
+    const auto connect = cn105::make_connect_request();
+    CHECK(connect == (std::array<uint8_t, 8>{0xFC, 0x5A, 0x01, 0x30, 0x02, 0xCA, 0x01, 0xA8}));
+    CHECK(cn105::encode_temperature(19.5f) == 0xA7);
+    CHECK(std::fabs(cn105::decode_temperature(0x1C, 0xA7) - 19.5f) < 0.001f);
+
+    cn105::ControlRequest control;
+    control.power = cn105::Power::On;
+    control.mode = cn105::Mode::Heat;
+    control.target_temperature_c = 21.5f;
+    const auto packet = cn105::make_control_request(control);
+    CHECK(packet.has_value());
+    CHECK((*packet)[6] == 0x07);
+    CHECK((*packet)[8] == 0x01);
+    CHECK((*packet)[9] == 0x01);
+    CHECK((*packet)[19] == 0xAB);
+    CHECK((*packet)[21] == cn105::checksum(packet->data(), 21));
+}
+
+void test_parser_and_decoding() {
+    cn105::FrameParser parser;
+    std::array<uint8_t, 16> settings{0x02,0x00,0x00,0x01,0x01,0x1A,0x03,0x07,0,0,0x03,0xAB,0,0,0,0};
+    auto bytes = response(0x62, settings);
+    std::optional<cn105::Frame> frame;
+    feed(parser, {0x00, 0x55, 0xAA}, frame);
+    feed(parser, bytes, frame);
+    CHECK(frame.has_value());
+    cn105::State state;
+    CHECK(cn105::apply_response(*frame, state));
+    CHECK(state.power == cn105::Power::On);
+    CHECK(state.mode == cn105::Mode::Heat);
+    CHECK(state.fan == cn105::Fan::Speed2);
+    CHECK(state.vane == cn105::Vane::Swing);
+    CHECK(state.target_temperature_c && std::fabs(*state.target_temperature_c - 21.5f) < 0.001f);
+
+    bytes.back() ^= 0x01;
+    frame.reset();
+    feed(parser, bytes, frame);
+    CHECK(!frame.has_value());
+    CHECK(parser.last_checksum_failed());
+
+    std::array<uint8_t, 16> room{0x03,0,0,0x0D,0,0,0xAE,0,0,0,0,0,0,0,0,0};
+    auto room_bytes = response(0x62, room);
+    feed(parser, room_bytes, frame);
+    CHECK(frame.has_value());
+    CHECK(cn105::apply_response(*frame, state));
+    CHECK(state.room_temperature_c && std::fabs(*state.room_temperature_c - 23.0f) < 0.001f);
+
+    std::array<uint8_t, 16> status{0x06,0,0,0x2A,0x01,0x01,0xF4,0x00,0x7B,0,0,0,0,0,0,0};
+    auto status_bytes = response(0x62, status);
+    feed(parser, status_bytes, frame);
+    CHECK(frame.has_value());
+    CHECK(cn105::apply_response(*frame, state));
+    CHECK(state.operating && *state.operating);
+    CHECK(state.compressor_frequency_hz && *state.compressor_frequency_hz == 42);
+    CHECK(state.input_power_w && *state.input_power_w == 500);
+    CHECK(state.energy_wh && *state.energy_wh == 12300);
+}
+
+void test_unknown_values_do_not_overwrite() {
+    cn105::State state;
+    state.mode = cn105::Mode::Cool;
+    std::array<uint8_t, 16> settings{0x02,0,0,0x01,0xFF,0x1A,0x09,0x06,0,0,0,0xAB,0,0,0,0};
+    cn105::Frame frame{0x62, 16, settings};
+    CHECK(cn105::apply_response(frame, state));
+    CHECK(state.mode == cn105::Mode::Cool);
+    CHECK(!state.fan.has_value());
+    CHECK(!state.vane.has_value());
+}
+
+void test_session() {
+    std::vector<std::vector<uint8_t>> writes;
+    int notifications = 0;
+    cn105::Session session(
+        [&](const uint8_t *data, size_t size) { writes.emplace_back(data, data + size); },
+        [&](const cn105::State &) { ++notifications; });
+    session.start(0);
+    CHECK(writes.size() == 1 && writes[0][1] == 0x5A);
+
+    auto connect_response = response(0x7A, {0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0});
+    for (uint8_t byte : connect_response) session.feed(byte, 50);
+    CHECK(session.state().connected);
+    CHECK(notifications == 1);
+
+    cn105::ControlRequest command;
+    command.power = cn105::Power::On;
+    CHECK(session.enqueue(command));
+    session.tick(300);
+    CHECK(writes.back()[1] == 0x41);
+    auto ack = response(0x61, {0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0});
+    for (uint8_t byte : ack) session.feed(byte, 350);
+    session.tick(600);
+    CHECK(writes.back()[1] == 0x42 && writes.back()[5] == 0x02);
+
+    const auto info_request = writes.back();
+    session.tick(2100);
+    CHECK(writes.back() == info_request);
+    CHECK(session.state().timeouts == 1);
+    session.tick(3600);
+    CHECK(writes.back() == info_request);
+    CHECK(session.state().timeouts == 2);
+}
+}  // namespace
+
+int main() {
+    test_protocol();
+    test_parser_and_decoding();
+    test_unknown_values_do_not_overwrite();
+    test_session();
+    if (failures) {
+        std::cerr << failures << " test(s) failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "All CN105 tests passed\n";
+    return EXIT_SUCCESS;
+}

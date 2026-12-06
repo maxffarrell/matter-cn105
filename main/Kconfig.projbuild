@@ -1,0 +1,32 @@
+menu "CN105 bridge"
+
+config CN105_UART_PORT
+    int "UART peripheral"
+    range 0 2
+    default 1
+
+config CN105_UART_RX_PIN
+    int "CN105 RX GPIO"
+    range -1 21 if IDF_TARGET_ESP32C3
+    range -1 48
+    default -1 if IDF_TARGET_ESP32C3
+    default 18
+    help
+        Leave both pins at -1 for commissioning on the bench. Set both to
+        the GPIOs verified on your CN105 adapter to enable UART.
+
+config CN105_UART_TX_PIN
+    int "CN105 TX GPIO"
+    range -1 21 if IDF_TARGET_ESP32C3
+    range -1 48
+    default -1 if IDF_TARGET_ESP32C3
+    default 17
+
+config CN105_UART_BAUD
+    int "CN105 baud rate"
+    range 1200 19200
+    default 2400
+    help
+        Most CN105 units use 2400 baud. A few adapters use 9600 baud.
+
+endmenu
