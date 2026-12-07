@@ -1,5 +1,8 @@
 #include "app_matter.hpp"
 #include "cn105_uart.hpp"
+#ifdef CN105_GITHUB_OTA
+#include "ota_github.hpp"
+#endif
 #if CONFIG_CN105_STATUS_WEB
 #include "status_web.hpp"
 #endif
@@ -36,6 +39,10 @@ extern "C" void app_main() {
 #if CONFIG_CN105_STATUS_WEB
     error = app::status_web_start();
     if (error != ESP_OK) ESP_LOGW(kTag, "Status dashboard unavailable: %s", esp_err_to_name(error));
+#endif
+#ifdef CN105_GITHUB_OTA
+    error = app::github_ota_start();
+    if (error != ESP_OK) ESP_LOGW(kTag, "GitHub OTA unavailable: %s", esp_err_to_name(error));
 #endif
     if (!kUartConfigured) {
         ESP_LOGI(kTag, "CN105 UART disabled. Configure the adapter GPIOs to enable heat pump control.");

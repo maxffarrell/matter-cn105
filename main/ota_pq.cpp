@@ -1,7 +1,9 @@
-#include "ota_pq_manifest.hpp"
+#include "ota_pq.hpp"
 #include "ota_pq_public_key.hpp"
 
+#ifndef CN105_GITHUB_OTA
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
+#endif
 #include <esp_image_format.h>
 #include <esp_log.h>
 #include <esp_ota_ops.h>
@@ -13,8 +15,7 @@
 #include <memory>
 #include <new>
 
-namespace {
-constexpr char kTag[] = "ota_pq";
+namespace app::ota_pq {
 
 bool read_digest(const esp_partition_t *partition, size_t image_size, app::ota_pq::Digest &digest) {
     psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
@@ -36,6 +37,12 @@ bool read_digest(const esp_partition_t *partition, size_t image_size, app::ota_p
     psa_hash_abort(&hash);
     return result == PSA_SUCCESS && written == digest.size();
 }
+
+}
+
+#ifndef CN105_GITHUB_OTA
+namespace {
+constexpr char kTag[] = "ota_pq";
 
 bool authorize(const esp_partition_t *partition, chip::OTARequestorInterface &requestor) {
     uint32_t current_version = 0;
@@ -59,7 +66,7 @@ bool authorize(const esp_partition_t *partition, chip::OTARequestorInterface &re
     app::ota_pq::Digest digest;
     return trailer &&
         esp_partition_read(partition, image.image_len, trailer->data(), trailer->size()) == ESP_OK &&
-        read_digest(partition, image.image_len, digest) &&
+        app::ota_pq::read_digest(partition, image.image_len, digest) &&
         app::ota_pq::verify(*trailer, digest, app::ota_pq::kTrustedKey,
                             CONFIG_DEVICE_VENDOR_ID, CONFIG_DEVICE_PRODUCT_ID, target_version, image.image_len);
 }
@@ -83,3 +90,4 @@ extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *pa
     ESP_LOGI(kTag, "OTA authorized by ML-DSA-87");
     return __real_esp_ota_set_boot_partition(partition);
 }
+#endif

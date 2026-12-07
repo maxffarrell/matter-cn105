@@ -1,6 +1,15 @@
-if(NOT CONFIG_ENABLE_OTA_REQUESTOR OR CONFIG_ENABLE_DELTA_OTA OR CONFIG_ENABLE_ENCRYPTED_OTA
-   OR NOT IDF_TARGET STREQUAL "esp32c3")
-    message(FATAL_ERROR "ML-DSA OTA requires the ESP32-C3 full-image Matter OTA Requestor")
+if(NOT IDF_TARGET STREQUAL "esp32c3")
+    message(FATAL_ERROR "ML-DSA OTA currently requires ESP32-C3")
+endif()
+
+if(github_requires)
+    if(CONFIG_ENABLE_OTA_REQUESTOR OR NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+       OR NOT CONFIG_MBEDTLS_CERTIFICATE_BUNDLE OR NOT CONFIG_MBEDTLS_HAVE_TIME_DATE
+       OR CONFIG_CN105_UART_RX_PIN LESS 0 OR CONFIG_CN105_UART_TX_PIN LESS 0)
+        message(FATAL_ERROR "Direct OTA requires a configured CN105 UART, TLS validation and rollback, with Matter OTA Requestor disabled")
+    endif()
+elseif(NOT CONFIG_ENABLE_OTA_REQUESTOR OR CONFIG_ENABLE_DELTA_OTA OR CONFIG_ENABLE_ENCRYPTED_OTA)
+    message(FATAL_ERROR "ML-DSA OTA requires the full-image Matter OTA Requestor")
 endif()
 
 file(SIZE "${MATTER_CN105_OTA_PQ_PUBLIC_KEY}" key_size)
@@ -31,4 +40,6 @@ target_sources(${COMPONENT_LIB} PRIVATE ota_pq.cpp ota_pq_manifest.cpp
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
     "${mldsa_native_SOURCE_DIR}/mldsa")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MLD_CONFIG_FILE="ota_pq_mldsa_config.h")
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ota_set_boot_partition")
+if(NOT github_requires)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ota_set_boot_partition")
+endif()

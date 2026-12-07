@@ -4,6 +4,8 @@ if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
     set(PROJECT_VER "0.1.0" CACHE STRING "Matter software version label")
     set(PROJECT_VER_NUMBER 1 CACHE STRING "Matter software version number")
     set(MATTER_CN105_OTA_PQ_PUBLIC_KEY "" CACHE FILEPATH "Raw ML-DSA-87 OTA verification key")
+    set(MATTER_CN105_GITHUB_OTA_REPO "" CACHE STRING "Public GitHub owner/repo for direct OTA")
+    set(MATTER_CN105_GITHUB_OTA_PROFILE "" CACHE STRING "Firmware profile for direct OTA")
     include($ENV{IDF_PATH}/tools/cmake/project.cmake)
     project(matter_cn105)
 
