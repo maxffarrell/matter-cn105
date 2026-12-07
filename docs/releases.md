@@ -23,8 +23,9 @@ verify the package without uploading firmware. The manifest includes the
 SHA-256 digest of the full `.ota` file in hex and Base64.
 
 This profile uses the Matter test identity `0xFFF1/0x8001` and disables the
-CN105 UART. The app image is unsigned and built for a spare ESP32-C3. Match the starting firmware's VID/PID
-and use a higher software version for the update. For a first bench serial
+CN105 UART. The app image is unsigned and built for a spare ESP32-C3.
+Match the starting firmware's VID/PID and use a higher software version for
+the update. For a first bench serial
 install using the same profile, run:
 
 ```sh
@@ -74,6 +75,34 @@ migration uses an app image and depends on the installed flash layout.
   hosted file size, checksum and compatible software-version range. Use an
   immutable HTTPS asset URL and verify controller behavior before broad rollout.
 
-Matter sessions in this SDK and the ESP32-C3 Secure Boot v2 signature scheme
-use classical cryptography. The workflow adds neither post-quantum key
-establishment nor post-quantum firmware verification.
+## Post-quantum verification and CNSA 2.0
+
+The [NSA's December 2026 advisory](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)
+prioritizes firmware signatures and hardware roots of trust. The
+[CNSA 2.0 algorithm table](https://www.nsa.gov/Portals/75/documents/CNSA%20Suite%20documents%2009-2026/CSI_CNSA_2.0_FAQ_.pdf#page=3)
+includes ML-DSA-87 for signatures, ML-KEM-1024 for key establishment, AES-256
+for symmetric protection, and SHA-384 or SHA-512 for general-purpose hashing.
+Meeting the algorithm list is one part of meeting requirements for a National
+Security System. The applicable product, module validation and deployment
+requirements also apply.
+
+An optional detached ML-DSA-87 signature can protect a download for operators
+who verify it before handing it to their OTA Provider. Sign the final wrapped
+`.ota` file, after the boot-chain signature has been added to the app. Keep
+the release key in a protected signer and distribute the trusted public key
+through a separately authenticated channel. With an approved key and a
+compatible OpenSSL implementation, the file-based commands are:
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$release_private_key" \
+  -in "$ota_file" -out "$ota_file.mldsa87"
+openssl pkeyutl -verify -rawin -pubin -inkey "$trusted_release_public_key" \
+  -in "$ota_file" -sigfile "$ota_file.mldsa87"
+```
+
+GitHub Actions does not hold release signing keys or publish signatures.
+The ESP32-C3's hardware verification uses RSA-PSS, and the bundled Matter
+SDK uses P-256 and AES-128-CCM for operational sessions. An operator-verified
+signature does not upgrade either mechanism. End-to-end CNSA 2.0 is a separate
+platform requirement that needs a compatible hardware root, device software
+and controller protocol. Keep this build out of claims of CNSA 2.0 compliance.
