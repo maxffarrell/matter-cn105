@@ -1,0 +1,85 @@
+#include "ota_pq_manifest.hpp"
+#include "ota_pq_public_key.hpp"
+
+#include <app/clusters/ota-requestor/OTARequestorInterface.h>
+#include <esp_image_format.h>
+#include <esp_log.h>
+#include <esp_ota_ops.h>
+#include <platform/ConfigurationManager.h>
+#include <psa/crypto.h>
+#include <sdkconfig.h>
+
+#include <algorithm>
+#include <memory>
+#include <new>
+
+namespace {
+constexpr char kTag[] = "ota_pq";
+
+bool read_digest(const esp_partition_t *partition, size_t image_size, app::ota_pq::Digest &digest) {
+    psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_512) != PSA_SUCCESS) {
+        return false;
+    }
+    uint8_t buffer[512];
+    for (size_t offset = 0; offset < image_size;) {
+        const size_t count = std::min(sizeof(buffer), image_size - offset);
+        if (esp_partition_read(partition, offset, buffer, count) != ESP_OK ||
+            psa_hash_update(&hash, buffer, count) != PSA_SUCCESS) {
+            psa_hash_abort(&hash);
+            return false;
+        }
+        offset += count;
+    }
+    size_t written = 0;
+    const auto result = psa_hash_finish(&hash, digest.data(), digest.size(), &written);
+    psa_hash_abort(&hash);
+    return result == PSA_SUCCESS && written == digest.size();
+}
+
+bool authorize(const esp_partition_t *partition, chip::OTARequestorInterface &requestor) {
+    uint32_t current_version = 0;
+    if (chip::DeviceLayer::ConfigurationMgr().GetSoftwareVersion(current_version) != CHIP_NO_ERROR) {
+        return false;
+    }
+    const uint32_t target_version = requestor.GetTargetVersion();
+    if (target_version <= current_version) return false;
+
+    esp_partition_pos_t position{};
+    position.offset = partition->address;
+    position.size = partition->size;
+    esp_image_metadata_t image{};
+    if (esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, &image) != ESP_OK ||
+        image.image_len > partition->size ||
+        partition->size - image.image_len < sizeof(app::ota_pq::Trailer)) {
+        return false;
+    }
+
+    std::unique_ptr<app::ota_pq::Trailer> trailer(new (std::nothrow) app::ota_pq::Trailer);
+    app::ota_pq::Digest digest;
+    return trailer &&
+        esp_partition_read(partition, image.image_len, trailer->data(), trailer->size()) == ESP_OK &&
+        read_digest(partition, image.image_len, digest) &&
+        app::ota_pq::verify(*trailer, digest, app::ota_pq::kTrustedKey,
+                            CONFIG_DEVICE_VENDOR_ID, CONFIG_DEVICE_PRODUCT_ID, target_version, image.image_len);
+}
+}
+
+extern "C" esp_err_t __real_esp_ota_set_boot_partition(const esp_partition_t *partition);
+
+// ESP-Matter selects the new boot slot through this ESP-IDF call after BDX.
+extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *partition) {
+    auto *requestor = chip::GetRequestorInstance();
+    if (!requestor ||
+        requestor->GetCurrentUpdateState() != chip::OTARequestorInterface::OTAUpdateStateEnum::kApplying) {
+        return ESP_ERR_OTA_VALIDATE_FAILED;
+    }
+    if (!partition || partition != esp_ota_get_next_update_partition(nullptr) || !authorize(partition, *requestor)) {
+        ESP_LOGE(kTag, "OTA refused: ML-DSA-87 authorization failed");
+        requestor->CancelImageUpdate();
+        return ESP_ERR_OTA_VALIDATE_FAILED;
+    }
+
+    ESP_LOGI(kTag, "OTA authorized by ML-DSA-87");
+    return __real_esp_ota_set_boot_partition(partition);
+}

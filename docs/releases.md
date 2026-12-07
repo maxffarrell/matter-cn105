@@ -77,6 +77,8 @@ migration uses an app image and depends on the installed flash layout.
 
 ## Post-quantum verification and CNSA 2.0
 
+See [ML-DSA-87 authorization on the ESP32-C3](pq-ota.md) for the experimental on-device verifier and its initial serial provisioning requirements.
+
 The [NSA's December 2026 advisory](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)
 prioritizes firmware signatures and hardware roots of trust. The
 [CNSA 2.0 algorithm table](https://www.nsa.gov/Portals/75/documents/CNSA%20Suite%20documents%2009-2026/CSI_CNSA_2.0_FAQ_.pdf#page=3)
