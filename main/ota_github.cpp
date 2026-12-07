@@ -73,6 +73,9 @@ Http fetch(const char *asset, size_t size) {
     config.event_handler = capture_redirect;
     config.user_data = redirect.get();
     config.timeout_ms = 5000;
+    // A GitHub CDN redirect includes a signed query that exceeds the default TX buffer.
+    // Leave room for the full bounded redirect URL, HTTP method, and protocol suffix.
+    config.buffer_size_tx = sizeof(redirect->url) + 32;
     config.disable_auto_redirect = true;
     config.crt_bundle_attach = esp_crt_bundle_attach;
     Http client(esp_http_client_init(&config), esp_http_client_cleanup);
