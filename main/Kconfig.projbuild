@@ -29,4 +29,10 @@ config CN105_UART_BAUD
     help
         Most CN105 units use 2400 baud. A few adapters use 9600 baud.
 
+config CN105_STATUS_WEB
+    bool "Local read-only status dashboard"
+    default n
+    help
+        Serve the embedded dashboard and a compact state snapshot on port 80.
+
 endmenu

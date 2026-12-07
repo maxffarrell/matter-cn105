@@ -6,6 +6,9 @@
 #include <app/server/Server.h>
 #include <esp_log.h>
 #include <esp_matter_console.h>
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+#include <esp_ota_ops.h>
+#endif
 #include <platform/CHIPDeviceLayer.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
@@ -15,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <new>
 
 using namespace chip::app::Clusters;
@@ -35,7 +39,27 @@ constexpr uint32_t kFanCodeAttr = 0x0007;
 constexpr uint32_t kVaneCodeAttr = 0x0008;
 
 uint16_t thermostat_endpoint_id = 0;
+uint16_t fan_endpoint_id = 0;
 std::atomic<bool> publishing{false};
+
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+bool pending_boot_confirmation = false;
+bool boot_has_ip = false;
+bool boot_has_cn105 = false;
+
+void confirm_boot_if_ready() {
+    if (!pending_boot_confirmation || !boot_has_ip || !boot_has_cn105 ||
+        chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) return;
+
+    const auto error = esp_ota_mark_app_valid_cancel_rollback();
+    pending_boot_confirmation = false;
+    if (error == ESP_OK) {
+        ESP_LOGI(kTag, "OTA boot verified after network and CN105 came online");
+    } else {
+        ESP_LOGE(kTag, "Could not confirm the OTA boot: %s", esp_err_to_name(error));
+    }
+}
+#endif
 
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
 #define CN105_OT_RADIO_CONFIG() { .radio_mode = RADIO_MODE_NATIVE }
@@ -89,16 +113,29 @@ uint8_t fan_to_matter(cn105::Fan fan) {
 }
 
 void update_attribute(uint32_t cluster_id, uint32_t attribute_id, esp_matter_attr_val_t value) {
-    if (thermostat_endpoint_id) attribute::update(thermostat_endpoint_id, cluster_id, attribute_id, &value);
+    const uint16_t endpoint_id = cluster_id == FanControl::Id ? fan_endpoint_id : thermostat_endpoint_id;
+    if (endpoint_id) attribute::update(endpoint_id, cluster_id, attribute_id, &value);
 }
 
 esp_err_t attribute_update(attribute::callback_type_t type, uint16_t endpoint_id, uint32_t cluster_id,
                            uint32_t attribute_id, esp_matter_attr_val_t *value, void *) {
-    if (type != attribute::PRE_UPDATE || publishing || endpoint_id != thermostat_endpoint_id)
+    if (type != attribute::PRE_UPDATE || publishing ||
+        (endpoint_id != thermostat_endpoint_id && endpoint_id != fan_endpoint_id))
         return ESP_OK;
 
     cn105::ControlRequest request;
-    if (cluster_id == FanControl::Id && attribute_id == FanControl::Attributes::FanMode::Id) {
+    if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
+        request.power = value->val.b ? cn105::Power::On : cn105::Power::Off;
+    } else if (cluster_id == FanControl::Id && attribute_id == FanControl::Attributes::PercentSetting::Id) {
+        if (value->is_null()) return ESP_OK;
+        const auto percent = value->val.u8;
+        if (percent > 100) return ESP_ERR_INVALID_ARG;
+        if (percent == 0) request.power = cn105::Power::Off;
+        else if (percent <= 25) request.fan = cn105::Fan::Speed1;
+        else if (percent <= 50) request.fan = cn105::Fan::Speed2;
+        else if (percent <= 75) request.fan = cn105::Fan::Speed3;
+        else request.fan = cn105::Fan::Speed4;
+    } else if (cluster_id == FanControl::Id && attribute_id == FanControl::Attributes::FanMode::Id) {
         if (value->val.u8 == 0) request.power = cn105::Power::Off;
         else {
             const auto fan = fan_from_matter(value->val.u8);
@@ -132,6 +169,16 @@ esp_err_t identify(identification::callback_type_t, uint16_t, uint8_t, uint8_t, 
 }
 
 void device_event(const ChipDeviceEvent *event, intptr_t) {
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    using chip::DeviceLayer::InterfaceIpChangeType;
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged &&
+        (event->InterfaceIpAddressChanged.Type == InterfaceIpChangeType::kIpV4_Assigned ||
+         event->InterfaceIpAddressChanged.Type == InterfaceIpChangeType::kIpV6_Assigned)) {
+        boot_has_ip = true;
+        confirm_boot_if_ready();
+    }
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kCommissioningComplete) confirm_boot_if_ready();
+#endif
     if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
         event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started &&
         chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
@@ -157,6 +204,10 @@ void publish_work(intptr_t context) {
         const auto value = esp_matter_nullable_int16(static_cast<int16_t>(std::lround(*state->room_temperature_c * 100)));
         update_attribute(Thermostat::Id, Thermostat::Attributes::LocalTemperature::Id, value);
     }
+    if (state->power) {
+        update_attribute(OnOff::Id, OnOff::Attributes::OnOff::Id,
+                         esp_matter_bool(*state->power == cn105::Power::On));
+    }
     if (state->power && *state->power == cn105::Power::Off) {
         update_attribute(Thermostat::Id, Thermostat::Attributes::SystemMode::Id, esp_matter_enum8(0));
     } else if (state->mode) {
@@ -181,8 +232,22 @@ void publish_work(intptr_t context) {
     if (state->fan) {
         const uint8_t fan_mode = state->power && *state->power == cn105::Power::Off ? 0 : fan_to_matter(*state->fan);
         update_attribute(FanControl::Id, FanControl::Attributes::FanMode::Id, esp_matter_enum8(fan_mode));
-        const uint8_t percent = fan_mode == 0 ? 0 : fan_mode == 1 ? 25 : fan_mode == 2 ? 50 : 100;
+        using cn105::Fan;
+        uint8_t percent = 0;
+        if (fan_mode != 0) {
+            switch (*state->fan) {
+            case Fan::Quiet: percent = 10; break;
+            case Fan::Speed1: percent = 25; break;
+            case Fan::Speed2: percent = 50; break;
+            case Fan::Speed3: percent = 75; break;
+            case Fan::Speed4: percent = 100; break;
+            case Fan::Auto: break;
+            }
+        }
         update_attribute(FanControl::Id, FanControl::Attributes::PercentCurrent::Id, esp_matter_uint8(percent));
+        const nullable<uint8_t> setting = fan_mode == 5 ? nullable<uint8_t>() : nullable<uint8_t>(percent);
+        update_attribute(FanControl::Id, FanControl::Attributes::PercentSetting::Id,
+                         esp_matter_nullable_uint8(setting));
         update_attribute(kCustomClusterId, kFanCodeAttr, esp_matter_nullable_uint8(static_cast<uint8_t>(*state->fan)));
     }
     if (state->operating && state->mode) {
@@ -213,16 +278,26 @@ void publish_work(intptr_t context) {
     if (state->error_code)
         update_attribute(kCustomClusterId, kErrorAttr, esp_matter_nullable_uint16(*state->error_code));
     publishing = false;
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    boot_has_cn105 = state->connected;
+    confirm_boot_if_ready();
+#endif
 }
 }  // namespace
 
 esp_err_t matter_init() {
     node::config_t node_config;
+#ifdef MATTER_CN105_NODE_LABEL
+    static_assert(sizeof(MATTER_CN105_NODE_LABEL) <= sizeof(node_config.root_node.basic_information.node_label),
+                  "The Matter device label exceeds the maximum length");
+    std::memcpy(node_config.root_node.basic_information.node_label,
+                MATTER_CN105_NODE_LABEL, sizeof(MATTER_CN105_NODE_LABEL));
+#endif
     node_t *node = node::create(&node_config, attribute_update, identify);
     if (!node) return ESP_FAIL;
 
-    endpoint::thermostat::config_t config;
-    config.thermostat.local_temperature = nullable<int16_t>(2000);
+    endpoint::room_air_conditioner::config_t config;
+    config.thermostat.local_temperature = nullable<int16_t>();
     config.thermostat.control_sequence_of_operation = 4;
     config.thermostat.system_mode = 0;
     config.thermostat.features.heating.occupied_heating_setpoint = 2000;
@@ -230,15 +305,18 @@ esp_err_t matter_init() {
     config.thermostat.feature_flags = cluster::thermostat::feature::heating::get_id() |
                                       cluster::thermostat::feature::cooling::get_id() |
                                       cluster::thermostat::feature::auto_mode::get_id();
-    endpoint_t *endpoint = endpoint::thermostat::create(node, &config, ENDPOINT_FLAG_NONE, nullptr);
+    endpoint_t *endpoint = endpoint::room_air_conditioner::create(node, &config, ENDPOINT_FLAG_NONE, nullptr);
     if (!endpoint) return ESP_FAIL;
     thermostat_endpoint_id = endpoint::get_id(endpoint);
 
     cluster_t *thermostat = cluster::get(endpoint, Thermostat::Id);
     cluster::thermostat::attribute::create_thermostat_running_state(thermostat, 0);
 
-    cluster::fan_control::config_t fan_config;
-    if (!cluster::fan_control::create(endpoint, &fan_config, CLUSTER_FLAG_SERVER)) return ESP_FAIL;
+    endpoint::fan::config_t fan_config;
+    fan_config.fan_control.fan_mode_sequence = 2; // Off, Low, Medium, High, Auto.
+    endpoint_t *fan = endpoint::fan::create(node, &fan_config, ENDPOINT_FLAG_NONE, nullptr);
+    if (!fan || endpoint::set_parent_endpoint(fan, endpoint) != ESP_OK) return ESP_FAIL;
+    fan_endpoint_id = endpoint::get_id(fan);
 
     cluster_t *custom = cluster::create(endpoint, kCustomClusterId, CLUSTER_FLAG_SERVER);
     if (!custom) return ESP_FAIL;
@@ -254,7 +332,8 @@ esp_err_t matter_init() {
     attribute::create(custom, kFanCodeAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint8(nullable<uint8_t>()));
     attribute::create(custom, kVaneCodeAttr, ATTRIBUTE_FLAG_NULLABLE, esp_matter_nullable_uint8(nullable<uint8_t>()));
 
-    ESP_LOGI(kTag, "Matter thermostat endpoint %u", thermostat_endpoint_id);
+    ESP_LOGI(kTag, "Matter Room Air Conditioner endpoint %u with child Fan endpoint %u",
+             thermostat_endpoint_id, fan_endpoint_id);
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
     esp_openthread_platform_config_t thread_config = {
         .radio_config = CN105_OT_RADIO_CONFIG(),
@@ -262,6 +341,12 @@ esp_err_t matter_init() {
         .port_config = CN105_OT_PORT_CONFIG(),
     };
     set_openthread_platform_config(&thread_config);
+#endif
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    esp_ota_img_states_t running_state;
+    pending_boot_confirmation =
+        esp_ota_get_state_partition(esp_ota_get_running_partition(), &running_state) == ESP_OK &&
+        running_state == ESP_OTA_IMG_PENDING_VERIFY;
 #endif
     const esp_err_t error = esp_matter::start(device_event);
 #if CONFIG_ENABLE_CHIP_SHELL

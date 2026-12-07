@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CN105 Controller</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--bg:#f4f6f8;--panel:#fff;--line:#dde3e9;--text:#202a35;--muted:#536171;--accent:#3d647c;--ok:#3e6252;--ok-bg:#e8f0eb;--warn:#775925;--warn-bg:#f4eddf}
+:root[data-theme=dark]{color-scheme:dark;--bg:#171c22;--panel:#202730;--line:#343e4a;--text:#e6ebf0;--muted:#a9b4c1;--accent:#9cbed1;--ok:#b5d2bf;--ok-bg:#2a3c34;--warn:#e4c88e;--warn-bg:#40372a}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#171c22;--panel:#202730;--line:#343e4a;--text:#e6ebf0;--muted:#a9b4c1;--accent:#9cbed1;--ok:#b5d2bf;--ok-bg:#2a3c34;--warn:#e4c88e;--warn-bg:#40372a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:840px;margin:auto;padding:clamp(16px,5vw,40px)}
+h1,h2,p,dl,dd{margin:0}
+header,.actions,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+header{margin-bottom:22px}
+h1{font-size:clamp(23px,4vw,32px);font-weight:700;letter-spacing:-.035em}
+.actions{gap:8px}
+.theme{display:inline-flex;gap:2px;margin:0;padding:2px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.theme legend,.theme input{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.theme label{font-size:13px;color:var(--muted);cursor:pointer;padding:5px 9px;border-radius:6px}
+.theme input:checked+label{background:var(--bg);color:var(--text);font-weight:650}
+.theme input:focus-visible+label{outline:2px solid var(--accent);outline-offset:-1px}
+.theme label:hover{color:var(--accent)}
+#link{display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:7px 11px;font-size:13px;font-weight:600;color:var(--warn);background:var(--warn-bg)}
+#link::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#link[data-live=true]{color:var(--ok);background:var(--ok-bg)}
+.hero,.two{display:grid;grid-template-columns:1fr 1fr}
+.hero,section,details{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.hero{margin-bottom:14px}
+.hero>div,section{padding:clamp(15px,3vw,22px)}
+.hero>div+div{border-left:1px solid var(--line)}
+.hero dt{font-size:14px;font-weight:550}
+.hero dd{font-size:clamp(27px,6vw,48px);font-weight:650;line-height:1.15;letter-spacing:-.045em;margin-top:6px;white-space:nowrap}
+.hero dd,dd{font-variant-numeric:tabular-nums}
+.two{gap:14px}
+h2{font-size:16px;font-weight:650;margin-bottom:10px}
+dt,footer{color:var(--muted)}
+.rows>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 0}
+.rows>div+div{border-top:1px solid var(--line)}
+.rows dd{font-weight:550;text-align:right}
+details{margin-top:14px;padding:13px 16px}
+summary{cursor:pointer;font-weight:600}
+details dl{margin-top:7px}
+footer{margin-top:13px;font-size:13px}
+button{font:inherit;font-weight:600;font-size:13px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:7px 11px;cursor:pointer}
+button:hover{color:var(--accent);border-color:var(--accent)}
+button:disabled{opacity:.65}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:600px){.two{grid-template-columns:1fr}}
+</style>
+<main>
+<header>
+<h1>CN105 Controller</h1>
+<div class="actions">
+<p id="link" role="status">Connecting</p>
+<fieldset class="theme" id="theme">
+<legend>Appearance</legend>
+<input type="radio" name="theme" id="theme-auto" value="auto" checked><label for="theme-auto">Auto</label>
+<input type="radio" name="theme" id="theme-light" value="light"><label for="theme-light">Light</label>
+<input type="radio" name="theme" id="theme-dark" value="dark"><label for="theme-dark">Dark</label>
+</fieldset>
+</div>
+</header>
+<dl class="hero" aria-label="Temperatures">
+<div><dt>Room temperature</dt><dd id="room_centi_c">—</dd></div>
+<div><dt>Target temperature</dt><dd id="target_centi_c">—</dd></div>
+</dl>
+<div class="two">
+<section aria-labelledby="climate"><h2 id="climate">Climate</h2><dl class="rows">
+<div><dt>Power</dt><dd id="power">—</dd></div><div><dt>Mode</dt><dd id="mode">—</dd></div>
+<div><dt>Fan speed</dt><dd id="fan">—</dd></div><div><dt>Vertical vane</dt><dd id="vane">—</dd></div>
+<div><dt>Outdoor temperature</dt><dd id="outside_centi_c">—</dd></div><div><dt>Running</dt><dd id="operating">—</dd></div>
+</dl></section>
+<section aria-labelledby="telemetry"><h2 id="telemetry">Heat pump telemetry</h2><dl class="rows">
+<div><dt>Compressor</dt><dd id="compressor_hz">—</dd></div><div><dt>Input power</dt><dd id="power_w">—</dd></div>
+<div><dt>Energy reported</dt><dd id="energy_wh">—</dd></div><div><dt>Runtime</dt><dd id="runtime_min">—</dd></div>
+<div><dt>Error code</dt><dd id="error_code">—</dd></div>
+</dl></section>
+</div>
+<details><summary>CN105 connection details</summary><dl class="rows">
+<div><dt>Valid frames</dt><dd id="valid_frames">—</dd></div><div><dt>Checksum errors</dt><dd id="checksum_errors">—</dd></div><div><dt>Timeouts</dt><dd id="timeouts">—</dd></div>
+</dl></details>
+<footer><p id="sample">Waiting for data</p><button id="refresh" type="button">Refresh</button></footer>
+</main>
+<script>
+const root=document.documentElement;
+const theme=document.getElementById('theme');
+function setTheme(mode){
+  if(mode==='light'||mode==='dark')root.dataset.theme=mode;
+  else delete root.dataset.theme;
+  document.getElementById('theme-'+(root.dataset.theme||'auto')).checked=true;
+}
+try{setTheme(localStorage.getItem('cn105-theme'))}catch{}
+theme.addEventListener('change',event=>{
+  setTheme(event.target.value);
+  try{localStorage.setItem('cn105-theme',event.target.value)}catch{}
+});
+const modes={1:'Heat',2:'Dry',3:'Cool',7:'Fan only',8:'Auto'};
+const fans={0:'Auto',1:'Quiet',2:'Low',3:'Medium',5:'High',6:'Max'};
+const vanes={0:'Auto',1:'Position 1',2:'Position 2',3:'Position 3',4:'Position 4',5:'Position 5',7:'Swing'};
+const temp=value=>(value/100).toFixed(1)+' °C';
+const fields={
+room_centi_c:temp,target_centi_c:temp,outside_centi_c:temp,
+power:v=>v?'On':'Off',mode:v=>modes[v]??v,fan:v=>fans[v]??v,vane:v=>vanes[v]??v,
+operating:v=>v?'Yes':'No',compressor_hz:v=>v+' Hz',power_w:v=>v+' W',
+energy_wh:v=>(v/1000).toFixed(2)+' kWh',runtime_min:v=>Math.floor(v/60)+' h '+v%60+' min',
+error_code:v=>v===0?'None':'0x'+v.toString(16).padStart(4,'0').toUpperCase(),
+valid_frames:String,checksum_errors:String,timeouts:String
+};
+const link=document.getElementById('link');
+const sample=document.getElementById('sample');
+const refresh=document.getElementById('refresh');
+let timer, busy=false;
+async function poll(){
+  clearTimeout(timer);
+  if(busy||document.hidden)return;
+  busy=refresh.disabled=true;
+  try{
+    const response=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+    if(!response.ok)throw Error('Unavailable');
+    const data=await response.json();
+    for(const key in fields){
+      document.getElementById(key).textContent=data[key]==null?'—':fields[key](data[key]);
+    }
+    link.textContent=data.connected?'CN105 connected':'CN105 disconnected';
+    link.dataset.live=String(data.connected);
+    sample.textContent=data.age_s==null?'Waiting for CN105 data':'Sample age '+data.age_s+' s · refreshes every 5 s';
+  }catch{
+    link.textContent='Controller unreachable';
+    link.dataset.live='false';
+    sample.textContent='Showing last available readings';
+  }finally{
+    busy=refresh.disabled=false;
+    if(!document.hidden)timer=setTimeout(poll,5000);
+  }
+}
+refresh.addEventListener('click',poll);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else poll()});
+poll();
+</script>
+</html>

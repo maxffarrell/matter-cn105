@@ -1,5 +1,19 @@
 # Validation status
 
+## Hardware observations with ESP-IDF 6.0.2 and ESP-Matter 1.6.1
+
+| Setup | Observed result |
+|---|---|
+| ESP32-S3 Wi-Fi bench | Apple Home commissioned the grouped Room Air Conditioner and Fan endpoints. A local Matter OTA Provider transferred `0.1.1` to a board running `0.1.0`. The board booted the new app slot and retained its fabrics. |
+| ESP32-C3 Wi-Fi on an indoor unit | An application-only upload through ESPHome's web updater booted `0.1.2`. The browser dashboard showed fresh CN105 frames and live temperature and settings. The installed partition table and rollback were not read or exercised. |
+| Second ESP32-C3 Wi-Fi controller | ESPHome's web updater accepted `0.1.3`. A Bluetooth scan saw the new build's Matter commissioning advertisement. |
+
+The S3 transfer verifies a local Matter OTA Provider. Apple Home's OTA
+distribution, interrupted-transfer recovery, and intentional rollback still
+need separate hardware tests.
+
+## Earlier build checks
+
 ESP32-C3 development build with ESP-IDF 6.0.2 and ESP-Matter 1.6.1:
 
 - CN105 host tests passed using the vendored upstream frame parser and checksum.
@@ -30,12 +44,12 @@ Validated locally on 2026-08-08:
 | ESP32-C6 Thread firmware | Pass, `0x182360` bytes, 20% OTA-slot headroom |
 | Dual OTA partition layout and OTA Requestor compilation | Pass |
 
-Not validated without hardware/external services:
+Still to verify on hardware or with an external service:
 
-- CN105 voltage/interface, connect handshake, polling, command application, remote synchronization, reconnect, and long-duration stability on an indoor unit.
-- BLE commissioning and Matter control with CHIP Tool, Apple Home, Google Home, Alexa, or SmartThings.
+- CN105 command application, remote synchronization, reconnect, and long-duration stability across indoor units.
+- Matter commissioning and control coverage with Google Home, Alexa, and SmartThings.
 - C6 Thread attachment, border-router changes, mesh loss, and rejoin.
 - Model-specific power/energy scale, reset, rollover, compressor/runtime/outdoor-temperature support.
-- Matter OTA packaging/provider transfer, signature rejection, target/version rejection, interrupted transfer, rollback, secure boot, flash encryption, or production credentials.
+- Matter OTA signature and target/version rejection, secure boot, flash encryption, and production credentials.
 
 Generated binaries are local development artifacts under `build-s3/`, `build-c6/`, and `build-c6-thread/`; rebuild from source before flashing if UART pins or target hardware differ.

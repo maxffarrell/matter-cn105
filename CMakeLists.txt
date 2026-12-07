@@ -5,8 +5,36 @@ if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
     set(PROJECT_VER_NUMBER 1 CACHE STRING "Matter software version number")
     include($ENV{IDF_PATH}/tools/cmake/project.cmake)
     project(matter_cn105)
+
+    set(MATTER_CN105_MANUFACTURER "" CACHE STRING "Matter Basic Information manufacturer")
+    set(MATTER_CN105_MODEL "" CACHE STRING "Matter Basic Information model")
+    idf_component_get_property(matter_component espressif__esp_matter COMPONENT_LIB)
+    if(MATTER_CN105_MANUFACTURER)
+        target_compile_definitions(${matter_component} PRIVATE
+            CHIP_DEVICE_CONFIG_DEVICE_VENDOR_NAME="${MATTER_CN105_MANUFACTURER}")
+    endif()
+    if(MATTER_CN105_MODEL)
+        target_compile_definitions(${matter_component} PRIVATE
+            CHIP_DEVICE_CONFIG_DEVICE_PRODUCT_NAME="${MATTER_CN105_MODEL}")
+    endif()
     idf_build_set_property(CXX_COMPILE_OPTIONS "-std=gnu++17;-Os;-DCHIP_HAVE_CONFIG_H" APPEND)
     idf_build_set_property(C_COMPILE_OPTIONS "-Os" APPEND)
+
+    set(MATTER_CN105_NODE_LABEL "" CACHE STRING "Matter Basic Information device label")
+    set(MATTER_CN105_SETUP_FILE "" CACHE FILEPATH "Private Matter commissioning parameters")
+    if(MATTER_CN105_NODE_LABEL)
+        idf_component_get_property(app_component main COMPONENT_LIB)
+        target_compile_definitions(${app_component} PRIVATE
+            MATTER_CN105_NODE_LABEL="${MATTER_CN105_NODE_LABEL}")
+    endif()
+    if(MATTER_CN105_SETUP_FILE)
+        include("${MATTER_CN105_SETUP_FILE}")
+        target_compile_definitions(${matter_component} PRIVATE
+            CHIP_DEVICE_CONFIG_USE_TEST_SETUP_PIN_CODE=${CN105_SETUP_PIN}
+            CHIP_DEVICE_CONFIG_USE_TEST_SETUP_DISCRIMINATOR=${CN105_SETUP_DISCRIMINATOR}
+            CHIP_DEVICE_CONFIG_USE_TEST_SPAKE2P_SALT="${CN105_SETUP_SALT}"
+            CHIP_DEVICE_CONFIG_USE_TEST_SPAKE2P_VERIFIER="${CN105_SETUP_VERIFIER}")
+    endif()
 
     if(CONFIG_ENABLE_OTA_REQUESTOR)
         idf_build_get_property(ota_python PYTHON)

@@ -1,5 +1,8 @@
 #include "app_matter.hpp"
 #include "cn105_uart.hpp"
+#if CONFIG_CN105_STATUS_WEB
+#include "status_web.hpp"
+#endif
 
 #include <esp_err.h>
 #include <esp_log.h>
@@ -30,6 +33,10 @@ extern "C" void app_main() {
     }
     ESP_ERROR_CHECK(error);
     ESP_ERROR_CHECK(app::matter_init());
+#if CONFIG_CN105_STATUS_WEB
+    error = app::status_web_start();
+    if (error != ESP_OK) ESP_LOGW(kTag, "Status dashboard unavailable: %s", esp_err_to_name(error));
+#endif
     if (!kUartConfigured) {
         ESP_LOGI(kTag, "CN105 UART disabled. Configure the adapter GPIOs to enable heat pump control.");
         return;

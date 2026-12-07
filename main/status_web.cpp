@@ -1,0 +1,112 @@
+#include "status_web.hpp"
+
+#include <esp_http_server.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+
+#include <array>
+#include <cmath>
+#include <cinttypes>
+#include <cstdio>
+#include <type_traits>
+
+extern const char dashboard_html[] asm("_binary_status_html_start");
+
+namespace app {
+namespace {
+struct Snapshot {
+    cn105::State state;
+    int64_t timestamp_us = 0;
+};
+
+Snapshot latest;
+portMUX_TYPE snapshot_lock = portMUX_INITIALIZER_UNLOCKED;
+
+struct JsonNumber {
+    std::array<char, 24> buffer{};
+    const char *get() const { return buffer[0] ? buffer.data() : "null"; }
+};
+
+template <class T>
+JsonNumber number(const std::optional<T> &value) {
+    JsonNumber result;
+    if (!value) return result;
+    if constexpr (std::is_same_v<T, float>) {
+        if (std::isfinite(*value)) {
+            std::snprintf(result.buffer.data(), result.buffer.size(), "%ld", std::lround(*value * 100));
+        }
+    } else {
+        std::snprintf(result.buffer.data(), result.buffer.size(), "%" PRIu64, static_cast<uint64_t>(*value));
+    }
+    return result;
+}
+
+esp_err_t serve_dashboard(httpd_req_t *request) {
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
+    return httpd_resp_send(request, dashboard_html, HTTPD_RESP_USE_STRLEN);
+}
+
+esp_err_t serve_state(httpd_req_t *request) {
+    portENTER_CRITICAL(&snapshot_lock);
+    const auto snapshot = latest;
+    portEXIT_CRITICAL(&snapshot_lock);
+
+    const auto age = snapshot.timestamp_us
+        ? std::optional<uint64_t>((esp_timer_get_time() - snapshot.timestamp_us) / 1000000)
+        : std::nullopt;
+    const auto &state = snapshot.state;
+    char body[720];
+    const int size = std::snprintf(
+        body, sizeof(body),
+        "{\"connected\":%s,\"age_s\":%s,\"power\":%s,\"mode\":%s,"
+        "\"room_centi_c\":%s,\"target_centi_c\":%s,\"outside_centi_c\":%s,"
+        "\"fan\":%s,\"vane\":%s,\"operating\":%s,\"compressor_hz\":%s,"
+        "\"power_w\":%s,\"energy_wh\":%s,\"runtime_min\":%s,\"error_code\":%s,"
+        "\"valid_frames\":%" PRIu32 ",\"checksum_errors\":%" PRIu32 ",\"timeouts\":%" PRIu32 "}",
+        state.connected ? "true" : "false",
+        number(age).get(), number(state.power).get(), number(state.mode).get(),
+        number(state.room_temperature_c).get(), number(state.target_temperature_c).get(),
+        number(state.outside_temperature_c).get(), number(state.fan).get(),
+        number(state.vane).get(),
+        state.operating ? (*state.operating ? "true" : "false") : "null",
+        number(state.compressor_frequency_hz).get(), number(state.input_power_w).get(),
+        number(state.energy_wh).get(), number(state.runtime_minutes).get(), number(state.error_code).get(),
+        state.valid_frames, state.checksum_errors, state.timeouts);
+    if (size < 0 || static_cast<size_t>(size) >= sizeof(body)) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Status unavailable");
+    }
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_send(request, body, size);
+}
+}  // namespace
+
+void status_web_publish(const cn105::State &state) {
+    const auto timestamp = esp_timer_get_time();
+    portENTER_CRITICAL(&snapshot_lock);
+    latest = {state, timestamp};
+    portEXIT_CRITICAL(&snapshot_lock);
+}
+
+esp_err_t status_web_start() {
+    auto config = httpd_config_t HTTPD_DEFAULT_CONFIG();
+    config.max_open_sockets = 3;
+    config.max_uri_handlers = 2;
+    config.backlog_conn = 2;
+    config.lru_purge_enable = true;
+    config.recv_wait_timeout = 2;
+    config.send_wait_timeout = 3;
+
+    httpd_handle_t server = nullptr;
+    auto result = httpd_start(&server, &config);
+    if (result != ESP_OK) return result;
+
+    const httpd_uri_t page{.uri = "/", .method = HTTP_GET, .handler = serve_dashboard, .user_ctx = nullptr};
+    const httpd_uri_t api{.uri = "/api/state", .method = HTTP_GET, .handler = serve_state, .user_ctx = nullptr};
+    result = httpd_register_uri_handler(server, &page);
+    if (result == ESP_OK) result = httpd_register_uri_handler(server, &api);
+    if (result != ESP_OK) httpd_stop(server);
+    return result;
+}
+}  // namespace app

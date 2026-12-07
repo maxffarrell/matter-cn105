@@ -10,6 +10,10 @@
 #include <freertos/task.h>
 #include <sdkconfig.h>
 
+#if CONFIG_CN105_STATUS_WEB
+#include "status_web.hpp"
+#endif
+
 #include <memory>
 #include <utility>
 
@@ -45,6 +49,9 @@ void uart_task(void *) {
         if (state_callback) state_callback(state);
     });
     session->start(now_ms());
+#if CONFIG_CN105_STATUS_WEB
+    uint64_t next_snapshot_ms = 0;
+#endif
 
     uint8_t bytes[64];
     while (true) {
@@ -63,6 +70,12 @@ void uart_task(void *) {
         const uint64_t timestamp = now_ms();
         for (int i = 0; i < count; ++i) session->feed(bytes[i], timestamp);
         session->tick(timestamp);
+#if CONFIG_CN105_STATUS_WEB
+        if (timestamp >= next_snapshot_ms) {
+            status_web_publish(session->state());
+            next_snapshot_ms = timestamp + 1000;
+        }
+#endif
     }
 }
 }  // namespace
