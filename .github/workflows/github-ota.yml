@@ -1,0 +1,66 @@
+name: Direct GitHub OTA
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_release_draft:
+        description: Verify the signed ESP32-C3 assets on the current Changesets release draft
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the ESP32-C3 direct OTA profile
+        run: |
+          docker run --rm --volume "$PWD:/project" --workdir /project \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
+            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
+            bash -euc '
+              head -c 2592 /dev/urandom > /tmp/build-test-public.bin
+              printf "CONFIG_CN105_UART_RX_PIN=20\nCONFIG_CN105_UART_TX_PIN=21\n" > sdkconfig.defaults.ci
+              idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
+                -D SDKCONFIG=/tmp/sdkconfig \
+                "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.ci;sdkconfig.defaults.github-ota" \
+                -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
+                -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
+                -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
+            '
+          git diff --exit-code -- dependencies.lock
+
+  verify-release-draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft
+    needs: build
+    runs-on: macos-15
+    environment: github-ota-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release assets against the enrolled public signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_PUBLIC_KEY: ${{ vars.OTA_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/ota-release.py --print-version)"
+          software_version="$(python3 scripts/ota-release.py --print-software-version)"
+          tag="v$version"
+          profile="esp32c3-wifi-cn105"
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          assets="$(mktemp -d)"
+          printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
+          gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
+          openssl="$(brew --prefix openssl@3)/bin/openssl"
+          python3 scripts/pq-ota.py --openssl "$openssl" verify-github \
+            "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000

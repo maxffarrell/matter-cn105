@@ -132,10 +132,14 @@ def build_package(version, software_version):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--print-version", action="store_true", help="Print the stable release version without building.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--print-version", action="store_true", help="Print the stable release version without building.")
+    mode.add_argument("--print-software-version", action="store_true", help="Print the Matter software version number.")
     args = parser.parse_args()
     version, software_version = release_version()
     if args.print_version:
         print(version)
+    elif args.print_software_version:
+        print(software_version)
     else:
         build_package(version, software_version)

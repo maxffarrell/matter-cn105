@@ -47,6 +47,59 @@ private. Use a matching installed-device build and provider for an explicitly
 authorized update. A Matter OTA file is for a provider, while an ESPHome
 migration uses an app image and depends on the installed flash layout.
 
+## Direct GitHub OTA
+
+This opt-in ESP32-C3 Wi-Fi profile checks GitHub Releases for two assets named
+`esp32c3-wifi-cn105.manifest` and `esp32c3-wifi-cn105.bin`. It verifies an
+ML-DSA-87 signature over the profile, vendor and product IDs, software
+version, image size, and SHA-512 digest. It verifies the downloaded image in the
+inactive slot before selecting it for boot. Apple Home commissioning and
+controls are still provided by Matter. This profile uses GitHub as its sole
+firmware transport.
+
+1. Build from the Changesets release commit using ESP-IDF 6.0.2, the intended
+   Wi-Fi and UART configuration, and `sdkconfig.defaults.github-ota` last.
+   Pass `MATTER_CN105_GITHUB_OTA_REPO` as the public `owner/repo`, set
+   `MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105`, and set
+   `MATTER_CN105_OTA_PQ_PUBLIC_KEY` to the raw ML-DSA-87 public key.
+   Set `PROJECT_VER` and `PROJECT_VER_NUMBER` using
+   `python scripts/ota-release.py --print-version` and
+   `python scripts/ota-release.py --print-software-version`.
+2. On the signing host, run `python scripts/pq-ota.py package-github BUILD_DIR SIGNING_KEY NEW_OUTPUT_DIR`.
+   Keep the release key offline. The packaging command checks the embedded
+   trust anchor, both OTA slot sizes, and the absence of custom commissioning
+   files, preset Wi-Fi credentials, and device-specific build labels.
+3. Upload the two signed assets to the Changesets release draft. Set the
+   authenticated public PEM in the `OTA_PUBLIC_KEY` variable of the
+   `github-ota-release` GitHub environment. Run the **Direct GitHub OTA**
+   workflow with **Verify the signed ESP32-C3 assets** enabled. It checks
+   the draft and downloads the assets for verification using the Changesets
+   version, the supported profile, and the enrolled key.
+4. After bench and hardware pilot verification, publish the verified draft
+   as a regular release and mark it latest. Devices check GitHub's
+   [latest-release asset URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
+   A source-only release marked latest pauses automatic delivery until
+   a firmware release becomes latest. Enable immutable releases after
+   verifying the repository's release settings.
+
+For a pilot migrating from an enrolled ML-DSA-87 Matter OTA build, the
+existing signer can authorize a private one-off Matter package by passing its
+raw public key as `--migration-anchor` to `pq-ota.py package`. The new build
+can embed a separate GitHub release key. Keep the migration image private
+if it contains device-specific commissioning data. Verify rollback support
+in the pilot's installed bootloader and confirm the recovery path before
+migrating. An application OTA does not replace the bootloader. A pending boot
+requires an IP address, an existing Matter fabric, and live CN105 settings
+before it is confirmed.
+
+To check the wire format against the firmware verifier on a host, compile
+`test/github_ota_manifest.cpp` and `main/ota_pq_manifest.cpp` as C++17 and
+link the same `mldsa_native.c` implementation used by the firmware. Include
+`main` and the upstream `mldsa` directory and define
+`MLD_CONFIG_FILE="ota_pq_mldsa_config.h"` for both compilers. Pass the
+manifest path, raw public key path, profile, numeric version, vendor ID,
+product ID, and byte size of the signed image to the test executable.
+
 ## Before shipping public firmware binaries
 
 - Use the product's assigned VID/PID and production Device Attestation
@@ -76,6 +129,8 @@ migration uses an app image and depends on the installed flash layout.
   immutable HTTPS asset URL and verify controller behavior before broad rollout.
 
 ## Post-quantum verification and CNSA 2.0
+
+See [ML-DSA-87 authorization on the ESP32-C3](pq-ota.md) for the experimental on-device verifier and its initial serial provisioning requirements.
 
 The [NSA's December 2026 advisory](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)
 prioritizes firmware signatures and hardware roots of trust. The
