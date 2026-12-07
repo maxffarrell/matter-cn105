@@ -12,6 +12,24 @@ The S3 transfer verifies a local Matter OTA Provider. Apple Home's OTA
 distribution, interrupted-transfer recovery, and intentional rollback still
 need separate hardware tests.
 
+## Direct GitHub OTA bench
+
+ESP-IDF 6.0.2 and ESP-Matter 1.6.1 built the ESP32-C3 direct OTA profile
+with 8% free in each 1,966,080-byte application slot. CN105 host tests and
+the host ML-DSA-87 verifier passed.
+
+On the ESP32-C3 emulator, the firmware rejected a corrupt manifest signature
+and a modified app under a valid manifest served by a loopback HTTPS feed.
+The authorized image transferred through two HTTPS redirects, booted from the
+other slot, confirmed health, and survived a reset. The original Matter
+fabric reported the new software version, the same endpoints, and simulated
+temperature and fan state. In a separate run, withholding CN105 responses
+caused automatic rollback to the previous slot.
+
+The bench used a test certificate, signing key, Matter fabric and emulated
+UART. The installed hardware's bootloader, Apple Home pairing on the direct
+OTA profile, and a live GitHub release update still require a hardware pilot.
+
 ## Earlier build checks
 
 ESP32-C3 development build with ESP-IDF 6.0.2 and ESP-Matter 1.6.1:
