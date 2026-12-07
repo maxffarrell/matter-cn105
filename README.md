@@ -33,6 +33,8 @@ Once commissioned, the device can receive a versioned `.ota` package from a Matt
 
 If migrating an installed ESPHome unit, verify its board, actual UART wiring, OTA slot capacity and recovery path before writing. An application-only upload keeps the device's installed bootloader and partition table. It uses the raw ESP32 app image (`matter_cn105.bin`).
 
+Use the [release guide](docs/releases.md) for Changesets, GitHub release drafts and bench OTA packages.
+
 ## Develop
 
 ```sh

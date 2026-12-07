@@ -1,0 +1,109 @@
+name: Firmware release
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      draft_source_release:
+        description: Create a source-only GitHub release draft from a Changesets version on main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release version and lockfile
+        run: |
+          node --input-type=commonjs <<'JS'
+          const { version } = require("./package.json");
+          const lock = require("./package-lock.json");
+          if (lock.version !== version || lock.packages[""].version !== version) {
+            throw new Error("Release version and npm lockfile disagree. Run npm run version:release.");
+          }
+          JS
+          npm ci --ignore-scripts
+          python3 scripts/ota-release.py --print-version
+      - name: Test CN105 protocol and session
+        run: |
+          cmake -S . -B build-host -DMATTER_CN105_HOST_BUILD=ON
+          cmake --build build-host --parallel
+          ctest --test-dir build-host --output-on-failure
+
+  ota:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify ESP32-C3 bench OTA package
+        run: |
+          docker run --rm \
+            --volume "$PWD:/project" --workdir /project \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
+            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
+            python scripts/ota-release.py
+          git diff --exit-code -- dependencies.lock
+      - name: Retain the bench package for private testing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.private
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: esp32c3-wifi-bench-ota
+          path: |
+            build-release-artifacts/*.ota
+            build-release-artifacts/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  source-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release
+    needs: [checks, ota]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-source-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create source-only prerelease draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 scripts/ota-release.py --print-version)"
+          tag="v$version"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          existing_tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          existing_releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq "refs/tags/$tag" <<< "$existing_tags" || grep -Fxq "$tag" <<< "$existing_releases"; then
+            echo "Tag or release already exists for $tag."
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/matter-cn105-release-notes.md"
+          awk -v heading="## $version" '
+            /^## / {
+              if (found) exit
+              if ($0 != heading) exit 1
+              found = 1
+              next
+            }
+            found { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          printf '\nSource release. Build and test firmware using the instructions in docs/releases.md.\n' >> "$notes"
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Matter CN105 $tag" --notes-file "$notes"

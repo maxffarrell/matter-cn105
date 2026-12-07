@@ -1,0 +1,12 @@
+{
+  "name": "matter-cn105",
+  "version": "0.1.3",
+  "private": true,
+  "scripts": {
+    "changeset": "changeset",
+    "version:release": "changeset version && npm install --package-lock-only --ignore-scripts --offline"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.1.0"
+  }
+}

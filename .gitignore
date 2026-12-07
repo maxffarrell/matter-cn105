@@ -7,3 +7,5 @@ managed_components/
 *.log
 .component-cache/
 .DS_Store
+
+/node_modules/
