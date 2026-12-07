@@ -60,6 +60,16 @@ plus the 4,719-byte trailer buffer and stack, hash, and allocator overhead.
 Measure worst-case verification time, available heap and task stack on a
 real board with Wi-Fi and Matter active before deployment.
 
+## Emulated OTA result
+
+With Espressif esp-emu 1.4.0 and an isolated Matter provider, a virtual C3
+running software version 1005 downloaded an unsigned update offered as 1006,
+rejected it before boot-slot activation and stayed on version 1005. The same
+device then accepted a signed update to 1007 and booted the other app slot.
+The original Matter fabric read back 1007 after the test provider restarted
+to clear a stale session. No physical C3, Apple Home hub or CN105-connected
+unit was included in this test.
+
 ## Trust and scope
 
 - Choose trust keys per product and compatible hardware profile. Authenticate
@@ -75,3 +85,23 @@ real board with Wi-Fi and Matter active before deployment.
   physical flash writes and hardware boot verification have separate trust
   boundaries. This build uses an implementation of the CNSA 2.0 signing
   algorithm and has no claim of module validation or system compliance.
+
+## Migrate an installed controller
+
+1. Take the controller offline and disconnect its heat-pump harness with the
+   indoor unit powered off. Identify the USB target, chip and flash size.
+2. Over USB, take two matching flash reads and store the verified backup
+   privately. Read the actual partition table and boot selection. Confirm the
+   build fits both app slots and that you can restore the original slot and
+   boot metadata. Treat the backup as sensitive because it contains device
+   credentials.
+3. Build with the installed controller's verified wiring, intended Matter
+   identity and production public key. Keep the signing key in the
+   production signer. Decide the recovery slot contents before writing, so a
+   fallback cannot run an unsigned-update requestor.
+4. Bootstrap through USB using only the writes needed for that verified flash
+   layout. Preserve provisioning and fabric storage. Avoid flashing a whole
+   generic partition table or erasing flash as a migration shortcut.
+5. Verify live CN105 data, Matter control and the protected recovery path on
+   the first controller. Offer a versioned, signed OTA on that one controller
+   and confirm it boots with its existing fabric before migrating the next.
