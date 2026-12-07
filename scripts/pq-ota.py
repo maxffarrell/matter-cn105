@@ -17,10 +17,11 @@ ML_DSA_87_PUBLIC_KEY_SIZE = 2592
 ML_DSA_87_SIGNATURE_SIZE = 4627
 
 
-def public_key(openssl, key_file, public_input=False):
+def public_key(openssl, key_file, public_input=False, passin=None):
     pubin = ["-pubin"] if public_input else []
+    password = ["-passin", passin] if passin else []
     der = subprocess.check_output(
-        [openssl, "pkey", *pubin, "-in", str(key_file), "-pubout", "-outform", "DER"]
+        [openssl, "pkey", *pubin, *password, "-in", str(key_file), "-pubout", "-outform", "DER"]
     )
     if (
         not der.startswith(PUBLIC_KEY_DER_PREFIX)
@@ -49,7 +50,7 @@ def package(args):
     if re.search(r"^#define CONFIG_APP_PROJECT_VER_FROM_CONFIG 1$", config, re.MULTILINE):
         raise ValueError("PQ OTA packaging requires the version set in CMake.")
 
-    der, raw_key = public_key(args.openssl, args.signing_key)
+    der, raw_key = public_key(args.openssl, args.signing_key, passin=args.passin)
     image = (build / "matter_cn105.bin").read_bytes()
     if Path(key_path).read_bytes() != raw_key or raw_key not in image:
         raise ValueError("The signing key does not match the PQ trust anchor embedded in this firmware.")
@@ -66,6 +67,7 @@ def package(args):
         public_file.write_bytes(der)
         subprocess.run(
             [args.openssl, "pkeyutl", "-sign", "-rawin", "-inkey", str(args.signing_key),
+             *(["-passin", args.passin] if args.passin else []),
              "-in", str(manifest_file), "-out", str(signature_file)],
             check=True,
         )
@@ -118,6 +120,7 @@ def main():
     sign.add_argument("build_dir", type=Path)
     sign.add_argument("signing_key", type=Path)
     sign.add_argument("output", type=Path)
+    sign.add_argument("--passin", help="OpenSSL password source, such as env:CN105_SIGNER_PASSWORD")
     args = parser.parse_args()
     try:
         if args.command == "public-key":
