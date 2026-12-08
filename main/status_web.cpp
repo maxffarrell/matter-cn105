@@ -1,5 +1,7 @@
 #include "status_web.hpp"
 
+#include "device_name.hpp"
+
 #include <esp_http_server.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -8,6 +10,7 @@
 #include <cmath>
 #include <cinttypes>
 #include <cstdio>
+#include <cstring>
 #include <type_traits>
 
 extern const char dashboard_html[] asm("_binary_status_html_start");
@@ -44,7 +47,27 @@ JsonNumber number(const std::optional<T> &value) {
 esp_err_t serve_dashboard(httpd_req_t *request) {
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
-    return httpd_resp_send(request, dashboard_html, HTTPD_RESP_USE_STRLEN);
+    // Escape the configured name once per page, then stream the unchanged HTML segments.
+    constexpr char token[] = "{{DEVICE_NAME}}";
+    char escaped[(kDeviceNameCapacity - 1) * 5 + 1]{};
+    char *out = escaped;
+    for (const char *p = device_name(); *p; ++p) {
+        const char *entity = *p == '&' ? "&amp;" : *p == '<' ? "&lt;" : *p == '>' ? "&gt;" : nullptr;
+        if (entity) {
+            std::strcpy(out, entity);
+            out += std::strlen(entity);
+        } else {
+            *out++ = *p;
+        }
+    }
+    const char *chunk = dashboard_html;
+    while (const char *match = std::strstr(chunk, token)) {
+        if (httpd_resp_send_chunk(request, chunk, match - chunk) != ESP_OK ||
+            httpd_resp_sendstr_chunk(request, escaped) != ESP_OK) return ESP_FAIL;
+        chunk = match + sizeof(token) - 1;
+    }
+    if (httpd_resp_sendstr_chunk(request, chunk) != ESP_OK) return ESP_FAIL;
+    return httpd_resp_send_chunk(request, nullptr, 0);
 }
 
 esp_err_t serve_state(httpd_req_t *request) {

@@ -59,7 +59,7 @@ def github_profile(cache, config):
                           "the GitHub OTA profile")
     if re.search(r"^MATTER_CN105_SETUP_FILE:FILEPATH=.+$", cache, re.MULTILINE):
         raise ValueError("Public OTA assets cannot contain private Matter commissioning data.")
-    if re.search(r"^MATTER_CN105_NODE_LABEL:STRING=.+$", cache, re.MULTILINE):
+    if re.search(r"^MATTER_CN105_(?:DEVICE_NAME|NODE_LABEL):STRING=.+$", cache, re.MULTILINE):
         raise ValueError("Public OTA assets cannot contain a device-specific node label.")
     private_wifi = r'^#define CONFIG_DEFAULT_WIFI_(?:SSID|PASSWORD) "(?:[^"\\]|\\.)+"$'
     if re.search(private_wifi, config, re.MULTILINE):

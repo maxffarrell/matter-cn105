@@ -1,6 +1,7 @@
 #include "app_matter.hpp"
 
 #include "cn105_uart.hpp"
+#include "device_name.hpp"
 
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
@@ -287,12 +288,8 @@ void publish_work(intptr_t context) {
 
 esp_err_t matter_init() {
     node::config_t node_config;
-#ifdef MATTER_CN105_NODE_LABEL
-    static_assert(sizeof(MATTER_CN105_NODE_LABEL) <= sizeof(node_config.root_node.basic_information.node_label),
-                  "The Matter device label exceeds the maximum length");
-    std::memcpy(node_config.root_node.basic_information.node_label,
-                MATTER_CN105_NODE_LABEL, sizeof(MATTER_CN105_NODE_LABEL));
-#endif
+    static_assert(kDeviceNameCapacity <= sizeof(node_config.root_node.basic_information.node_label));
+    std::strcpy(node_config.root_node.basic_information.node_label, device_name());
     node_t *node = node::create(&node_config, attribute_update, identify);
     if (!node) return ESP_FAIL;
 
@@ -349,6 +346,17 @@ esp_err_t matter_init() {
         running_state == ESP_OTA_IMG_PENDING_VERIFY;
 #endif
     const esp_err_t error = esp_matter::start(device_event);
+    if (error == ESP_OK) {
+        const auto label_result = chip::DeviceLayer::PlatformMgr().ScheduleWork([](intptr_t) {
+            char label[kDeviceNameCapacity];
+            std::strcpy(label, device_name());
+            auto value = esp_matter_char_str(label, std::strlen(label));
+            const auto result = attribute::update(0, BasicInformation::Id, BasicInformation::Attributes::NodeLabel::Id,
+                                                  &value);
+            if (result != ESP_OK) ESP_LOGW(kTag, "Could not synchronize the Matter node label: %s", esp_err_to_name(result));
+        });
+        if (label_result != CHIP_NO_ERROR) ESP_LOGW(kTag, "Could not schedule Matter node label synchronization");
+    }
 #if CONFIG_ENABLE_CHIP_SHELL
     if (error == ESP_OK) {
         esp_matter::console::diagnostics_register_commands();
