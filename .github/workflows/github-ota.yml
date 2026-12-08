@@ -27,7 +27,7 @@ jobs:
             espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
             bash -euc '
               head -c 2592 /dev/urandom > /tmp/build-test-public.bin
-              printf "CONFIG_CN105_UART_RX_PIN=20\nCONFIG_CN105_UART_TX_PIN=21\n" > sdkconfig.defaults.ci
+              printf "CONFIG_CN105_UART_RX_PIN=20\nCONFIG_CN105_UART_TX_PIN=21\nCONFIG_CN105_STATUS_WEB=y\nCONFIG_CN105_SIGNED_WEB_OTA=y\n" > sdkconfig.defaults.ci
               idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
                 -D SDKCONFIG=/tmp/sdkconfig \
                 "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.ci;sdkconfig.defaults.github-ota" \

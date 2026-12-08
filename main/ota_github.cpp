@@ -151,6 +151,8 @@ void check_release(nvs_handle_t nvs) {
     }
     if (release.version <= running_version || release.version <= attempted) return;
 
+    ota_pq::UpdateSlotLock lock;
+    if (!lock) return;
     const auto *slot = esp_ota_get_next_update_partition(nullptr);
     if (!slot || slot == esp_ota_get_running_partition() ||
         release.image_size == 0 || release.image_size > slot->size) return;

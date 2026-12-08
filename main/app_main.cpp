@@ -38,7 +38,6 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(error);
     app::device_name_init();
     ESP_ERROR_CHECK(app::matter_init());
-    app::device_name_advertise();
 #if CONFIG_CN105_STATUS_WEB
     error = app::status_web_start();
     if (error != ESP_OK) ESP_LOGW(kTag, "Status dashboard unavailable: %s", esp_err_to_name(error));

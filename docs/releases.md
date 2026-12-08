@@ -100,6 +100,30 @@ link the same `mldsa_native.c` implementation used by the firmware. Include
 manifest path, raw public key path, profile, numeric version, vendor ID,
 product ID, and byte size of the signed image to the test executable.
 
+## Manual signed recovery upload
+
+Enable `CONFIG_CN105_SIGNED_WEB_OTA` on a Wi-Fi ESP32-C3 build that
+already enables the dashboard, CN105 UART, bootloader rollback, and its
+enrolled ML-DSA-87 key. Install an endpoint-enabled build while an existing
+update path is available. The controller must be running a confirmed app slot
+before it accepts a web update.
+
+On the signing host, package an app with a higher software version using
+the controller's enrolled signing key. Send the package over the local Wi-Fi:
+
+```sh
+python scripts/pq-ota.py package-web BUILD_DIR SIGNING_KEY recovery.webota
+curl --fail-with-body -H 'Content-Type: application/octet-stream' \
+  --data-binary @recovery.webota http://right-split.local/api/ota
+```
+
+The package begins with a signed manifest identifying the product,
+software version, size and SHA-512 image digest. The device verifies the
+manifest before staging the image, and selects the new slot after checking the
+staged image. Keep this port on the local network. Any LAN client with a valid
+signed package can initiate its installation. Deployable recovery builds
+should keep the web endpoint and the same enrolled public key enabled.
+
 ## Before shipping public firmware binaries
 
 - Use the product's assigned VID/PID and production Device Attestation

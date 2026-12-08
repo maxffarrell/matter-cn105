@@ -19,6 +19,12 @@ endif()
 if(MATTER_CN105_OTA_PQ_PUBLIC_KEY)
     set(ota_requires bootloader_support mbedtls)
 endif()
+if(CONFIG_CN105_SIGNED_WEB_OTA)
+    if(NOT MATTER_CN105_OTA_PQ_PUBLIC_KEY OR CONFIG_CN105_UART_RX_PIN LESS 0 OR CONFIG_CN105_UART_TX_PIN LESS 0)
+        message(FATAL_ERROR "Signed web OTA requires an enrolled ML-DSA-87 public key and configured CN105 UART")
+    endif()
+    list(APPEND status_sources "ota_web.cpp")
+endif()
 
 idf_component_register(
     SRCS "app_main.cpp" "app_matter.cpp" "cn105_uart.cpp" "device_name.cpp" ${status_sources}

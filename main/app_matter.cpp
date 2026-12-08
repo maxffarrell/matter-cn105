@@ -12,6 +12,9 @@
 #endif
 #include <platform/CHIPDeviceLayer.h>
 #include <setup_payload/OnboardingCodesUtil.h>
+#if CONFIG_CN105_SIGNED_WEB_OTA && !defined(CN105_GITHUB_OTA)
+#include <system/SystemLayer.h>
+#endif
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
 #include <platform/ESP32/OpenthreadLauncher.h>
 #endif
@@ -170,6 +173,9 @@ esp_err_t identify(identification::callback_type_t, uint16_t, uint8_t, uint8_t, 
 }
 
 void device_event(const ChipDeviceEvent *event, intptr_t) {
+    if (event->Type == chip::DeviceLayer::DeviceEventType::kDnssdInitialized) {
+        device_name_advertise();
+    }
 #if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
     using chip::DeviceLayer::InterfaceIpChangeType;
     if (event->Type == chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged &&
@@ -354,6 +360,21 @@ esp_err_t matter_init() {
             const auto result = attribute::update(0, BasicInformation::Id, BasicInformation::Attributes::NodeLabel::Id,
                                                   &value);
             if (result != ESP_OK) ESP_LOGW(kTag, "Could not synchronize the Matter node label: %s", esp_err_to_name(result));
+#if CONFIG_CN105_SIGNED_WEB_OTA && !defined(CN105_GITHUB_OTA)
+            if (pending_boot_confirmation) {
+                const auto timer = chip::DeviceLayer::SystemLayer().StartTimer(
+                    chip::System::Clock::Seconds16(300),
+                    [](chip::System::Layer *, void *) {
+                        esp_ota_img_states_t state{};
+                        if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
+                            state != ESP_OTA_IMG_PENDING_VERIFY || !esp_ota_check_rollback_is_possible()) return;
+                        ESP_LOGE(kTag, "Updated firmware did not confirm boot health. Rolling back.");
+                        const auto error = esp_ota_mark_app_invalid_rollback_and_reboot();
+                        ESP_LOGE(kTag, "Could not roll back the app: %s", esp_err_to_name(error));
+                    }, nullptr);
+                if (timer != CHIP_NO_ERROR) ESP_LOGE(kTag, "Could not schedule the OTA rollback timer");
+            }
+#endif
         });
         if (label_result != CHIP_NO_ERROR) ESP_LOGW(kTag, "Could not schedule Matter node label synchronization");
     }

@@ -80,7 +80,8 @@ def package(args):
         raise ValueError("PQ OTA packaging requires the version set in CMake.")
 
     direct = args.command == "package-github"
-    profile = github_profile(cache, config) if direct else None
+    web = args.command == "package-web"
+    profile = github_profile(cache, config) if direct else "esp32c3-web" if web else None
     der, raw_key = public_key(args.openssl, args.signing_key, passin=args.passin)
     image = (build / "matter_cn105.bin").read_bytes()
     build_anchor = Path(key_path).read_bytes()
@@ -95,10 +96,10 @@ def package(args):
     if expected_key != raw_key:
         raise ValueError("The signing key does not match the expected OTA trust anchor.")
 
-    domain = GITHUB_DOMAIN if direct else DOMAIN
+    domain = GITHUB_DOMAIN if profile else DOMAIN
     manifest = domain + struct.pack("<HHII", vendor, product, number, len(image)) + hashlib.sha512(image).digest()
-    message = manifest + profile.encode("ascii") if direct else manifest
-    check_slots(build, len(image) if direct else len(image) + len(manifest) + ML_DSA_87_SIGNATURE_SIZE)
+    message = manifest + profile.encode("ascii") if profile else manifest
+    check_slots(build, len(image) if profile else len(image) + len(manifest) + ML_DSA_87_SIGNATURE_SIZE)
     with TemporaryDirectory(prefix="cn105-pq-ota-") as work_dir:
         work = Path(work_dir)
         manifest_file = work / "manifest"
@@ -128,6 +129,12 @@ def package(args):
             (args.output / f"{profile}.bin").write_bytes(image)
             (args.output / f"{profile}.manifest").write_bytes(manifest + signature)
             print(f"Packaged GitHub OTA profile {profile}, version {version} ({number}), in {args.output}")
+            return
+
+        if web:
+            with args.output.open("xb") as result:
+                result.write(manifest + signature + image)
+            print(f"Packaged signed web OTA version {version} ({number}) in {args.output}")
             return
 
         payload = image + manifest + signature
@@ -184,6 +191,7 @@ def main():
     export.add_argument("output", type=Path)
     for command, help_text in (
         ("package", "Sign a full-image Matter OTA package"),
+        ("package-web", "Sign a package for the manual web OTA endpoint"),
         ("package-github", "Sign a pair of GitHub release assets into a new output directory"),
     ):
         sign = actions.add_parser(command, help=help_text)

@@ -3,6 +3,7 @@
 
 #ifndef CN105_GITHUB_OTA
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
+#include <platform/PlatformManager.h>
 #endif
 #include <esp_image_format.h>
 #include <esp_log.h>
@@ -12,10 +13,33 @@
 #include <sdkconfig.h>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <new>
 
 namespace app::ota_pq {
+namespace {
+std::atomic<bool> exclusive_update{false};
+}
+
+UpdateSlotLock::UpdateSlotLock() {
+#ifndef CN105_GITHUB_OTA
+    chip::DeviceLayer::PlatformMgr().LockChipStack();
+    auto *requestor = chip::GetRequestorInstance();
+    // The HTTP recovery path must also work when the Matter requestor never started.
+    using State = chip::OTARequestorInterface::OTAUpdateStateEnum;
+    const auto state = requestor ? requestor->GetCurrentUpdateState() : State::kUnknown;
+    const bool available = state == State::kIdle || state == State::kUnknown;
+    if (available) acquired_ = !exclusive_update.exchange(true);
+    chip::DeviceLayer::PlatformMgr().UnlockChipStack();
+#else
+    acquired_ = !exclusive_update.exchange(true);
+#endif
+}
+
+UpdateSlotLock::~UpdateSlotLock() {
+    if (acquired_) exclusive_update = false;
+}
 
 bool read_digest(const esp_partition_t *partition, size_t image_size, app::ota_pq::Digest &digest) {
     psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
@@ -74,8 +98,17 @@ bool authorize(const esp_partition_t *partition, chip::OTARequestorInterface &re
 
 extern "C" esp_err_t __real_esp_ota_set_boot_partition(const esp_partition_t *partition);
 
+#if CONFIG_CN105_SIGNED_WEB_OTA
+extern "C" esp_err_t __real_esp_ota_begin(const esp_partition_t *, size_t, esp_ota_handle_t *);
+extern "C" esp_err_t __wrap_esp_ota_begin(const esp_partition_t *partition, size_t size, esp_ota_handle_t *handle) {
+    if (app::ota_pq::exclusive_update.load()) return ESP_ERR_INVALID_STATE;
+    return __real_esp_ota_begin(partition, size, handle);
+}
+#endif
+
 // ESP-Matter selects the new boot slot through this ESP-IDF call after BDX.
 extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *partition) {
+    if (app::ota_pq::exclusive_update.load()) return ESP_ERR_INVALID_STATE;
     auto *requestor = chip::GetRequestorInstance();
     if (!requestor ||
         requestor->GetCurrentUpdateState() != chip::OTARequestorInterface::OTAUpdateStateEnum::kApplying) {
@@ -89,5 +122,25 @@ extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *pa
 
     ESP_LOGI(kTag, "OTA authorized by ML-DSA-87");
     return __real_esp_ota_set_boot_partition(partition);
+}
+#endif
+
+#if CONFIG_CN105_SIGNED_WEB_OTA
+namespace app::ota_pq {
+esp_err_t begin_web_image(const esp_partition_t *partition, esp_ota_handle_t *handle) {
+#ifdef CN105_GITHUB_OTA
+    return esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES, handle);
+#else
+    return __real_esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES, handle);
+#endif
+}
+
+esp_err_t select_web_image(const esp_partition_t *partition) {
+#ifdef CN105_GITHUB_OTA
+    return esp_ota_set_boot_partition(partition);
+#else
+    return __real_esp_ota_set_boot_partition(partition);
+#endif
+}
 }
 #endif
