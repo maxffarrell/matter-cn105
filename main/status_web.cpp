@@ -16,6 +16,9 @@
 extern const char dashboard_html[] asm("_binary_status_html_start");
 
 namespace app {
+#if CONFIG_CN105_SIGNED_WEB_OTA
+esp_err_t upload_signed_firmware(httpd_req_t *request);
+#endif
 namespace {
 struct Snapshot {
     cn105::State state;
@@ -120,6 +123,10 @@ esp_err_t status_web_start() {
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 3;
+#if CONFIG_CN105_SIGNED_WEB_OTA
+    config.max_uri_handlers++;
+    config.stack_size = 8192;
+#endif
 
     httpd_handle_t server = nullptr;
     auto result = httpd_start(&server, &config);
@@ -129,6 +136,12 @@ esp_err_t status_web_start() {
     const httpd_uri_t api{.uri = "/api/state", .method = HTTP_GET, .handler = serve_state, .user_ctx = nullptr};
     result = httpd_register_uri_handler(server, &page);
     if (result == ESP_OK) result = httpd_register_uri_handler(server, &api);
+#if CONFIG_CN105_SIGNED_WEB_OTA
+    const httpd_uri_t ota{
+        .uri = "/api/ota", .method = HTTP_POST, .handler = upload_signed_firmware, .user_ctx = nullptr,
+    };
+    if (result == ESP_OK) result = httpd_register_uri_handler(server, &ota);
+#endif
     if (result != ESP_OK) httpd_stop(server);
     return result;
 }

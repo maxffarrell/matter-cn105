@@ -46,9 +46,11 @@ void device_name_init() {
 const char *device_name() { return name; }
 
 void device_name_advertise() {
-#if CONFIG_USE_MINIMAL_MDNS
-    // Matter's minimal DNS-SD responder maintains its own operational records.
-    // Publish the human-readable alias separately without changing those records.
+#if CONFIG_CN105_LOCAL_HOSTNAME
+    static bool advertised = false;
+    if (advertised) return;
+
+    // Wait for Matter's DNS-SD listener before sharing its multicast port.
     char hostname[kDeviceNameCapacity]{};
     size_t length = 0;
     bool pending_separator = false;
@@ -70,6 +72,7 @@ void device_name_advertise() {
     if (error == ESP_OK) error = mdns_service_add(name, "_http", "_tcp", 80, nullptr, 0);
 #endif
     if (error == ESP_OK) {
+        advertised = true;
         ESP_LOGI(kTag, "Device hostname is %s.local", hostname);
     } else {
         ESP_LOGW(kTag, "Could not announce the device name: %s", esp_err_to_name(error));

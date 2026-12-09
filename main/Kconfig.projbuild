@@ -35,4 +35,21 @@ config CN105_STATUS_WEB
     help
         Serve the embedded dashboard and a compact state snapshot on port 80.
 
+config CN105_LOCAL_HOSTNAME
+    bool "Advertise the device .local hostname"
+    depends on USE_MINIMAL_MDNS
+    default y
+    select MDNS_NETWORKING_SOCKET
+    help
+        Use a shared multicast socket for the dashboard alias. Matter
+        initializes its DNS-SD listener before the alias is announced.
+
+config CN105_SIGNED_WEB_OTA
+    bool "Manual signed firmware upload"
+    depends on CN105_STATUS_WEB && BOOTLOADER_APP_ROLLBACK_ENABLE
+    default n
+    help
+        Accept an ML-DSA-87 authorized firmware package at POST /api/ota.
+        This requires an enrolled OTA public key and a confirmed app slot.
+
 endmenu
