@@ -98,37 +98,107 @@ void test_unknown_values_do_not_overwrite() {
     CHECK(!state.vane.has_value());
 }
 
-void test_session() {
+struct SessionFixture {
     std::vector<std::vector<uint8_t>> writes;
-    int notifications = 0;
-    cn105::Session session(
-        [&](const uint8_t *data, size_t size) { writes.emplace_back(data, data + size); },
-        [&](const cn105::State &) { ++notifications; });
+    cn105::Session session{[this](const uint8_t *data, size_t size) { writes.emplace_back(data, data + size); }, {}};
+
+    void receive(uint8_t command, std::array<uint8_t, 16> payload, uint64_t time) {
+        for (uint8_t byte : response(command, payload)) session.feed(byte, time);
+    }
+
+    void connect(uint64_t time) {
+        receive(0x7A, {}, time);
+        CHECK(!session.state().connected);
+        session.tick(time + 250);
+        CHECK(writes.back()[1] == 0x42 && writes.back()[5] == 0x02);
+        receive(0x62, {0x02, 0, 0, 0, 1}, time + 300);
+        CHECK(session.state().connected && session.state().power == cn105::Power::Off);
+    }
+};
+
+void test_session() {
+    SessionFixture fixture;
+    auto &[writes, session] = fixture;
     session.start(0);
-    CHECK(writes.size() == 1 && writes[0][1] == 0x5A);
-
-    auto connect_response = response(0x7A, {0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0});
-    for (uint8_t byte : connect_response) session.feed(byte, 50);
-    CHECK(session.state().connected);
-    CHECK(notifications == 1);
-
-    cn105::ControlRequest command;
-    command.power = cn105::Power::On;
-    CHECK(session.enqueue(command));
+    CHECK(writes.size() == 1 && writes.back()[1] == 0x5A);
+    cn105::ControlRequest on;
+    on.power = cn105::Power::On;
+    CHECK(!session.enqueue(on));
+    fixture.receive(0x7A, {}, 50);
+    CHECK(!session.enqueue(on));
     session.tick(300);
-    CHECK(writes.back()[1] == 0x41);
-    auto ack = response(0x61, {0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0});
-    for (uint8_t byte : ack) session.feed(byte, 350);
+    CHECK(writes.back()[1] == 0x42 && writes.back()[5] == 0x02);
+    fixture.receive(0x62, {0x02, 0, 0, 0, 1}, 350);
+    CHECK(session.enqueue(on));
     session.tick(600);
+    CHECK(writes.back()[1] == 0x41);
+    fixture.receive(0x61, {}, 650);
+    session.tick(900);
     CHECK(writes.back()[1] == 0x42 && writes.back()[5] == 0x02);
 
     const auto info_request = writes.back();
-    session.tick(2100);
+    session.tick(2400);
     CHECK(writes.back() == info_request);
     CHECK(session.state().timeouts == 1);
-    session.tick(3600);
+    session.tick(3900);
     CHECK(writes.back() == info_request);
     CHECK(session.state().timeouts == 2);
+}
+
+void test_power_on_is_not_retried() {
+    SessionFixture fixture;
+    auto &[writes, session] = fixture;
+    session.start(0);
+    fixture.connect(50);
+
+    cn105::ControlRequest heat;
+    heat.power = cn105::Power::On;
+    heat.mode = cn105::Mode::Heat;
+    CHECK(session.enqueue(heat));
+    session.tick(600);
+    CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 0x01);
+    const size_t write_count = writes.size();
+
+    // The unit may have started and then been turned off before we time out.
+    session.tick(2100);
+    CHECK(!session.state().connected && writes.size() == write_count);
+    session.tick(4100);
+    CHECK(writes.back()[1] == 0x5A);
+    fixture.connect(4150);
+    session.tick(4700);
+    CHECK(writes.back()[1] == 0x42);
+}
+
+void test_queued_start_is_discarded_on_disconnect() {
+    SessionFixture fixture;
+    auto &[writes, session] = fixture;
+    session.start(0);
+    fixture.connect(50);
+    session.tick(600);
+    const auto poll = writes.back();
+    CHECK(poll[1] == 0x42 && poll[5] == 0x03);
+    cn105::ControlRequest on;
+    on.power = cn105::Power::On;
+    CHECK(session.enqueue(on));
+
+    session.tick(2100);
+    fixture.receive(0x62, {0x06}, 2150);  // An unrelated response does not confirm the pending poll.
+    session.tick(3600);
+    CHECK(writes.back() == poll);
+    const size_t write_count = writes.size();
+    session.tick(5100);
+    CHECK(!session.state().connected && writes.size() == write_count);
+    CHECK(!session.enqueue(on));
+
+    session.tick(7100);
+    CHECK(writes.back()[1] == 0x5A);
+    fixture.connect(7150);
+    session.tick(7700);
+    CHECK(writes.back()[1] == 0x42);
+    CHECK(session.enqueue(on));  // A new request after reconnect still works.
+    fixture.receive(0x62, {0x03}, 7750);
+    session.tick(8000);
+    CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 0x01);
 }
 }  // namespace
 
@@ -137,6 +207,8 @@ int main() {
     test_parser_and_decoding();
     test_unknown_values_do_not_overwrite();
     test_session();
+    test_power_on_is_not_retried();
+    test_queued_start_is_discarded_on_disconnect();
     if (failures) {
         std::cerr << failures << " test(s) failed\n";
         return EXIT_FAILURE;

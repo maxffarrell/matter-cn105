@@ -28,7 +28,7 @@ private:
 
     void send_connect(uint64_t now_ms);
     void send_next(uint64_t now_ms);
-    void transmit(const uint8_t *data, size_t size, Pending pending, uint64_t now_ms);
+    void transmit(const uint8_t *data, size_t size, Pending pending, uint64_t now_ms, bool retry = true);
     void handle_frame(const Frame &frame, uint64_t now_ms);
     void notify();
 
@@ -38,6 +38,8 @@ private:
     State state_;
     std::optional<ControlRequest> queued_;
     Pending pending_ = Pending::None;
+    bool link_established_ = false;
+    bool retry_pending_ = true;
     uint8_t pending_info_code_ = 0;
     size_t poll_index_ = 0;
     uint8_t retries_ = 0;

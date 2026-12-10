@@ -19,13 +19,15 @@ void Session::start(uint64_t now_ms) {
     parser_.reset();
     pending_ = Pending::None;
     queued_.reset();
+    link_established_ = false;
+    poll_index_ = 0;
     retries_ = 0;
     state_ = State{};
     send_connect(now_ms);
 }
 
 bool Session::enqueue(const ControlRequest &request) {
-    if (request.empty()) return false;
+    if (!state_.connected || request.empty()) return false;
     if (!queued_) queued_ = ControlRequest{};
     if (request.power) queued_->power = request.power;
     if (request.mode) queued_->mode = request.mode;
@@ -40,24 +42,28 @@ void Session::send_connect(uint64_t now_ms) {
     transmit(packet.data(), packet.size(), Pending::Connect, now_ms);
 }
 
-void Session::transmit(const uint8_t *data, size_t size, Pending pending, uint64_t now_ms) {
+void Session::transmit(const uint8_t *data, size_t size, Pending pending, uint64_t now_ms, bool retry) {
     std::copy_n(data, size, last_packet_.begin());
     last_packet_size_ = size;
     write_(last_packet_.data(), last_packet_size_);
     pending_ = pending;
+    retry_pending_ = retry;
+    retries_ = 0;
     deadline_ms_ = now_ms + kResponseTimeoutMs;
 }
 
 void Session::send_next(uint64_t now_ms) {
-    if (!state_.connected) {
+    if (!link_established_) {
         send_connect(now_ms);
         return;
     }
     if (queued_) {
         const auto packet = make_control_request(*queued_);
+        // A lost acknowledgement does not establish that the unit failed to start.
+        const bool retry = queued_->power != Power::On;
         queued_.reset();
         if (packet) {
-            transmit(packet->data(), packet->size(), Pending::Set, now_ms);
+            transmit(packet->data(), packet->size(), Pending::Set, now_ms, retry);
             return;
         }
     }
@@ -69,12 +75,14 @@ void Session::send_next(uint64_t now_ms) {
 void Session::tick(uint64_t now_ms) {
     if (pending_ != Pending::None && now_ms >= deadline_ms_) {
         ++state_.timeouts;
-        if (++retries_ <= kMaxRetries) {
+        if (retry_pending_ && ++retries_ <= kMaxRetries) {
             write_(last_packet_.data(), last_packet_size_);
             deadline_ms_ = now_ms + kResponseTimeoutMs;
         } else {
-            retries_ = 0;
             pending_ = Pending::None;
+            queued_.reset();
+            link_established_ = false;
+            poll_index_ = 0;
             if (state_.connected) {
                 state_.connected = false;
                 notify();
@@ -96,21 +104,27 @@ void Session::feed(uint8_t byte, uint64_t now_ms) {
 
 void Session::handle_frame(const Frame &frame, uint64_t now_ms) {
     ++state_.valid_frames;
-    retries_ = 0;
+    const auto previous_pending = pending_;
     bool changed = false;
     if (frame.command == 0x7A && pending_ == Pending::Connect) {
-        changed = !state_.connected;
-        state_.connected = true;
+        link_established_ = true;
         pending_ = Pending::None;
     } else if (frame.command == 0x61 && pending_ == Pending::Set) {
         pending_ = Pending::None;
         poll_index_ = 0;  // Confirm writes by reading settings first.
     } else if (frame.command == 0x62) {
         changed = apply_response(frame, state_);
-        if (pending_ == Pending::Info && frame.payload_length > 0 && frame.payload[0] == pending_info_code_)
+        if (pending_ == Pending::Info && frame.payload_length == 16 && frame.payload[0] == pending_info_code_) {
             pending_ = Pending::None;
+            if (!state_.connected && pending_info_code_ == kPollCodes.front()) {
+                const uint8_t power = frame.payload[3];
+                state_.connected = power == static_cast<uint8_t>(Power::Off) || power == static_cast<uint8_t>(Power::On);
+                if (!state_.connected) poll_index_ = 0;
+            }
+        }
     }
-    next_action_ms_ = now_ms + kInterPacketDelayMs;
+    if (previous_pending != Pending::None && pending_ == Pending::None)
+        next_action_ms_ = now_ms + kInterPacketDelayMs;
     if (changed) notify();
 }
 
