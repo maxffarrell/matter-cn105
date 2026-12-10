@@ -144,7 +144,7 @@ esp_err_t attribute_update(attribute::callback_type_t type, uint16_t endpoint_id
         else {
             const auto fan = fan_from_matter(value->val.u8);
             if (!fan) return ESP_ERR_INVALID_ARG;
-            request.power = cn105::Power::On;
+            // A fan-speed write can arrive while the grouped thermostat is off.
             request.fan = *fan;
         }
     } else if (cluster_id != Thermostat::Id) {
