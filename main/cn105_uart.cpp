@@ -14,6 +14,7 @@
 #include "status_web.hpp"
 #endif
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -23,6 +24,7 @@ constexpr const char *kTag = "cn105_uart";
 constexpr size_t kRxBufferSize = 256;
 
 struct ControlMessage {
+    uint32_t connection_epoch;
     uint8_t fields;
     uint8_t power;
     uint8_t mode;
@@ -32,6 +34,8 @@ struct ControlMessage {
 };
 
 QueueHandle_t command_queue;
+// Odd epochs accept commands. A message from an earlier connection is discarded.
+std::atomic<uint32_t> connection_epoch{0};
 std::unique_ptr<cn105::Session> session;
 StateCallback state_callback;
 
@@ -46,6 +50,8 @@ void write_uart(const uint8_t *data, size_t size) {
 
 void uart_task(void *) {
     session = std::make_unique<cn105::Session>(write_uart, [](const cn105::State &state) {
+        const auto epoch = connection_epoch.load();
+        if (static_cast<bool>(epoch & 1) != state.connected) connection_epoch.store(epoch + 1);
         if (state_callback) state_callback(state);
     });
     session->start(now_ms());
@@ -57,6 +63,7 @@ void uart_task(void *) {
     while (true) {
         ControlMessage message{};
         while (xQueueReceive(command_queue, &message, 0) == pdTRUE) {
+            if (message.connection_epoch != connection_epoch.load()) continue;
             cn105::ControlRequest request;
             if (message.fields & 0x01) request.power = static_cast<cn105::Power>(message.power);
             if (message.fields & 0x02) request.mode = static_cast<cn105::Mode>(message.mode);
@@ -109,8 +116,10 @@ bool cn105_uart_start(StateCallback callback) {
 }
 
 bool cn105_enqueue(const cn105::ControlRequest &request) {
-    if (!command_queue || request.empty()) return false;
+    const auto epoch = connection_epoch.load();
+    if (!(epoch & 1) || request.empty()) return false;
     ControlMessage message{};
+    message.connection_epoch = epoch;
     if (request.power) { message.fields |= 0x01; message.power = static_cast<uint8_t>(*request.power); }
     if (request.mode) { message.fields |= 0x02; message.mode = static_cast<uint8_t>(*request.mode); }
     if (request.target_temperature_c) { message.fields |= 0x04; message.temperature = *request.target_temperature_c; }

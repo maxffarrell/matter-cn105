@@ -1,5 +1,19 @@
 # Matter CN105 changelog
 
+## 0.2.0
+
+### Minor Changes
+
+- 399b37b: Add an opt-in ESP32-C3 Wi-Fi firmware profile that checks GitHub Releases for ML-DSA-87-authorized updates while keeping Matter commissioning and controls.
+- 5a45c43: Add opt-in signed web firmware recovery and initialize Matter DNS-SD before advertising the dashboard hostname.
+- bc95eca: Use one persistent device name for the Matter node label, the Wi-Fi .local address, and the web dashboard.
+
+### Patch Changes
+
+- Prevent delayed heat pump starts after CN105 disconnects. Discard queued commands from the previous connection, wait for fresh settings before accepting new commands, and never resend a power-on command after an acknowledgement timeout.
+- 63cfb2a: Keep the heat pump's power state when Matter writes a nonzero fan mode.
+- 399b37b: Add opt-in ML-DSA-87 authorization for full-image ESP32-C3 Matter OTA, with a separate trusted USB bootstrap and a documented migration path.
+
 ## 0.1.4
 
 ### Patch Changes
