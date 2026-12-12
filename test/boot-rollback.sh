@@ -52,9 +52,9 @@ check_slots() {
 }
 for mode in "${cases[@]}"; do
     "$fw" trial "$build" "$mode" >offsets
-    read -r metadata trial fallback <offsets
+    read -r chip metadata trial fallback <offsets
     port=$((24000 + RANDOM))
-    "$emulator" --chip esp32c3 --firmware flash.bin --elf "$build/matter_cn105.elf" \
+    "$emulator" --chip "$chip" --firmware flash.bin --elf "$build/matter_cn105.elf" \
         --control-tcp "127.0.0.1:$port" --net user --timeout 480 >boot.log 2>&1 &
     pid=$!
     wait_for_log "Loaded app from partition at offset $trial"

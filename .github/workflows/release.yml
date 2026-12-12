@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      test_health_timeout:
+        description: Include the five-minute rollback deadline for all emulated boards
+        type: boolean
+        default: false
       draft_source_release:
         description: Create a source-only GitHub release draft from a Changesets version on main
         type: boolean
@@ -121,7 +125,18 @@ jobs:
           cp build/matter_cn105.ota "artifacts/$PROFILE.ota"
           (cd artifacts && sha256sum *.bin *.ota >SHA256SUMS)
           cat build/verification.json
-          jq -r '"### " + .profile, "Version \(.softwareVersionString) · Matter \(.softwareVersion)", "App \(.appSize) bytes · Free per OTA slot \(.slotHeadroom) bytes", "Unsigned bench build. Hardware and rollback unverified."' build/verification.json >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"### " + .profile, "Version \(.softwareVersionString) · Matter \(.softwareVersion)", "App \(.appSize) bytes · Free per OTA slot \(.slotHeadroom) bytes", "Unsigned bench build. Bootloader rollback enabled. Physical recovery unverified."' build/verification.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify recovery in esp-emu
+        if: matrix.profile != 'esp32c2-wifi' && matrix.profile != 'esp32c61-wifi'
+        timeout-minutes: 12
+        uses: ./.github/actions/rollback
+        with:
+          build: build
+          full: ${{ inputs.test_health_timeout || false }}
+
+      - name: Record hardware-only coverage
+        if: matrix.profile == 'esp32c2-wifi' || matrix.profile == 'esp32c61-wifi'
+        run: echo "No emulator support. Require physical rollback validation before distribution." >> "$GITHUB_STEP_SUMMARY"
       - name: Save unsigned development images
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

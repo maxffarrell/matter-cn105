@@ -1,0 +1,42 @@
+name: Verify OTA rollback
+description: Exercise a built board image with synthetic OTA metadata in esp-emu
+inputs:
+  build:
+    description: ESP-IDF build directory
+    required: true
+  full:
+    description: Include the health deadline test
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # Include follow-up commits after the version bump.
+    - shell: bash
+      name: Require the full timeout test for untagged versions on main
+      id: recovery
+      if: github.event_name == 'push'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tag="v$(scripts/ota-release.sh --print-version)"
+        refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+        if ! grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+          echo "full=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - shell: bash
+      name: Verify recovery in esp-emu
+      env:
+        BUILD_DIR: ${{ inputs.build }}
+        TEST_HEALTH_TIMEOUT: ${{ inputs.full == 'true' || steps.recovery.outputs.full == 'true' }}
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/esp-emu.tar.gz"
+        curl -fsSL --retry 3 -o "$archive" \
+          https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz
+        echo "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  $archive" | sha256sum --check
+        tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 \
+          esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu
+        options=()
+        if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
+        test/boot-rollback.sh "$BUILD_DIR" --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

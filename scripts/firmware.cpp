@@ -7,18 +7,43 @@ Layout built_layout(const fs::path &build) {
     return layout(read(build / "partition_table/partition-table.bin"));
 }
 
+struct Target { const char *name; uint32_t offset; };
+Target check_bootloader(const fs::path &build, View boot, uint32_t chip) {
+    static const std::map<uint32_t, Target> targets{
+        {0, {"esp32", 0x1000}}, {5, {"esp32c3", 0}}, {9, {"esp32s3", 0}},
+        {12, {"esp32c2", 0}}, {13, {"esp32c6", 0}}, {16, {"esp32h2", 0}},
+        {20, {"esp32c61", 0}}, {23, {"esp32c5", 0x2000}}
+    };
+    require(targets.count(chip), "Unsupported recovery target");
+    const auto target = targets.at(chip);
+    check_image(boot);
+    require(get(boot,12,2) == chip && boot.size() <= 0x8000 - target.offset,
+            "Wrong bootloader chip or bootloader overlaps partition table");
+    std::ostringstream offset;
+    offset << "0x" << std::hex << target.offset;
+    for (auto path : {"bootloader/config/sdkconfig.h", "config/sdkconfig.h"}) {
+        const auto config = read(build/path);
+        auto expect = [&](Bytes key, Bytes value) {
+            require(config.find("#define CONFIG_" + key + " " + value + "\n") != Bytes::npos,
+                    Bytes(path) + ": unexpected " + key);
+        };
+        expect("IDF_TARGET", Bytes("\"") + target.name + "\"");
+        expect("BOOTLOADER_OFFSET_IN_FLASH", offset.str());
+        expect("PARTITION_TABLE_OFFSET", "0x8000");
+        expect("BOOTLOADER_APP_ROLLBACK_ENABLE", "1");
+    }
+    return target;
+}
+
 void bench(const fs::path &build, const std::string &mode) {
     const auto parts = built_layout(build);
     const auto app = read(build / "matter_cn105.bin");
     const auto boot = read(build / "bootloader/bootloader.bin");
     check_image(app);
-    require(app.size() <= parts.capacity() && !boot.empty() && boot.size() <= 0x8000 &&
-            get(app,12,2) == 5, "Invalid C3 recovery build");
-    for (auto config : {"bootloader/config/sdkconfig.h", "config/sdkconfig.h"})
-        require(read(build/config).find("#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1\n") != Bytes::npos,
-                "Missing bootloader rollback");
+    require(app.size() <= parts.capacity(), "App must fit both OTA slots");
+    const auto target = check_bootloader(build,boot,get(app,12,2));
     Bytes flash(4 << 20,char(0xff));
-    flash.replace(0,boot.size(),boot);
+    flash.replace(target.offset,boot.size(),boot);
     const auto table = read(build/"partition_table/partition-table.bin");
     require(table.size() <= 4096, "Invalid partition table length");
     flash.replace(0x8000,table.size(),table);
@@ -30,7 +55,7 @@ void bench(const fs::path &build, const std::string &mode) {
     }
     if (mode == "damaged") flash.at(parts.apps[1].offset) ^= 1;
     write("flash.bin",flash);
-    std::cout << parts.metadata.offset << " 0x" << std::hex << parts.apps[0].offset
+    std::cout << target.name << " " << parts.metadata.offset << " 0x" << std::hex << parts.apps[0].offset
               << " 0x" << parts.apps[1].offset << '\n';
 }
 
@@ -42,6 +67,8 @@ void verify_board(const fs::path &build, uint32_t chip, uint32_t pid, uint32_t v
             app_version.substr(0,app_version.find('\0')) == label,
             "Unexpected chip or application version");
     const auto capacity = built_layout(build).capacity();
+    // The standalone UART-less transfer fixture has a separate test PID.
+    if (pid == 0x8000) check_bootloader(build,read(build/"bootloader/bootloader.bin"),chip);
     require(app.size() <= capacity, "App must fit both OTA slots");
     const Bytes ota = read(build/"matter_cn105.ota");
     require(ota == matter_image(app,0xfff1,pid,version,label), "Matter OTA identity, version or payload mismatch");

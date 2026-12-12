@@ -60,34 +60,12 @@ jobs:
         run: |
           git diff --exit-code -- dependencies.lock
 
-      # Include follow-up commits after the version bump.
-      - name: Require the full timeout test for untagged versions on main
-        id: recovery
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="v$(scripts/ota-release.sh --print-version)"
-          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
-          if ! grep -Fxq "refs/tags/$tag" <<< "$refs"; then
-            echo "full=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Boot C3 and verify recovery in esp-emu
+      - name: Verify recovery in esp-emu
         timeout-minutes: 12
-        env:
-          TEST_HEALTH_TIMEOUT: ${{ inputs.test_health_timeout || steps.recovery.outputs.full == 'true' }}
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/esp-emu.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz
-          echo "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  $archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 \
-            esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu
-          options=()
-          if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
-          test/boot-rollback.sh build-direct-ci --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        uses: ./.github/actions/rollback
+        with:
+          build: build-direct-ci
+          full: ${{ inputs.test_health_timeout || false }}
 
   verify-release-draft:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft
