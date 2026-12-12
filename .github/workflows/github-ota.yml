@@ -92,6 +92,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/check-release-runs.sh
+      - name: Locate ML-DSA-87 verifier
+        run: |
+          cli="$(scripts/ci-openssl.sh)"
+          echo "OPENSSL_CLI=$cli" >> "$GITHUB_ENV"
       - name: Verify release assets against the enrolled public signing key
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,6 +111,5 @@ jobs:
           assets="$(mktemp -d)"
           printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
           gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
-          openssl="$(scripts/ci-openssl.sh)"
-          scripts/pq-ota.sh --openssl "$openssl" verify-github \
+          scripts/pq-ota.sh --openssl "$OPENSSL_CLI" verify-github \
             "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000
