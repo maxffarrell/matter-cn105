@@ -47,9 +47,9 @@ jobs:
           profile: esp32c3-wifi-direct
           command: |
             head -c 2592 /dev/urandom > /tmp/build-test-public.bin
-            idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
+            idf.py -B build-direct-ci -D IDF_TARGET="$TARGET" \
               -D SDKCONFIG=/tmp/sdkconfig \
-              "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery" \
+              "-D SDKCONFIG_DEFAULTS=$DEFAULTS" \
               -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
               -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
               -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build

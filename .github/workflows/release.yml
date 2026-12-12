@@ -65,8 +65,8 @@ jobs:
         with:
           profile: esp32c3-wifi-bench
           command: |
-            idf.py -B build -D IDF_TARGET=esp32c3 -D SDKCONFIG=/tmp/sdkconfig \
-              -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.ota-bench" build
+            idf.py -B build -D IDF_TARGET="$TARGET" -D SDKCONFIG=/tmp/sdkconfig \
+              -D "SDKCONFIG_DEFAULTS=$DEFAULTS" build
       - name: Check bench package and dependency lock
         run: |
           scripts/ota-release.sh --package-board esp32c3-wifi-bench --build-dir build
@@ -113,9 +113,7 @@ jobs:
         with:
           profile: ${{ matrix.profile }}
           command: |
-            target="${PROFILE%-*}"
-            defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
-            idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build
+            idf.py -B build -D IDF_TARGET="$TARGET" -D SDKCONFIG_DEFAULTS="$DEFAULTS" build
       - name: Package and check board firmware
         run: |
           scripts/ota-release.sh --package-board "$PROFILE" --build-dir build >build/verification.json

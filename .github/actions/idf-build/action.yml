@@ -10,26 +10,58 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: config
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        BUILD_COMMAND: ${{ inputs.command }}
+        SDK: espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+      run: |
+        set -euo pipefail
+        target=${PROFILE%%-*}
+        defaults=(sdkconfig.defaults "sdkconfig.defaults.$target")
+        case "$PROFILE" in
+          esp32c3-wifi-bench) defaults+=(sdkconfig.defaults.ota-bench) ;;
+          esp32c3-wifi-direct) defaults+=(sdkconfig.defaults.{c3-release,github-ota,c3-recovery}) ;;
+        esac
+        # Only this profile's defaults enter its key. ccache validates source and header changes.
+        digest=$({
+          printf '%s\n' "$SDK" "$BUILD_COMMAND"
+          sha256sum "${defaults[@]}" dependencies.lock main/idf_component.yml \
+            CMakeLists.txt components/*/CMakeLists.txt main/CMakeLists.txt main/*.cmake
+        } | sha256sum)
+        {
+          echo "sdk=$SDK"
+          echo "target=$target"
+          (IFS=';'; echo "defaults=${defaults[*]}")
+          echo "digest=${digest%% *}"
+        } >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/idf-ccache
-        key: idf-${{ runner.arch }}-${{ inputs.profile }}-${{ hashFiles('.github/actions/idf-build/action.yml', 'dependencies.lock', 'sdkconfig.defaults*', '**/CMakeLists.txt', 'main/*.cmake') }}
+        key: idf-${{ runner.arch }}-${{ inputs.profile }}/${{ steps.config.outputs.digest }}
+        # The slash isolates C3 from C3 bench and direct. Last entry seeds migration from main.
+        restore-keys: |
+          idf-${{ runner.arch }}-${{ inputs.profile }}/
+          idf-${{ runner.arch }}-${{ inputs.profile }}-6c3c2dd0d3fcde2841e4405c737034742b06f99790727a0cd9d9bbf50aa73eb9
     - shell: bash
       env:
-        PROFILE: ${{ inputs.profile }}
         BUILD_COMMAND: ${{ inputs.command }}
+        SDK: ${{ steps.config.outputs.sdk }}
+        TARGET: ${{ steps.config.outputs.target }}
+        DEFAULTS: ${{ steps.config.outputs.defaults }}
       run: |
         mkdir -p build "$RUNNER_TEMP/idf-ccache"
         docker run --rm --volume "$PWD:/project" --workdir /project \
           --volume "$RUNNER_TEMP/idf-ccache:/ccache" \
-          -e PROFILE -e BUILD_COMMAND -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/ccache \
+          -e TARGET -e DEFAULTS -e BUILD_COMMAND -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/ccache \
           -e CCACHE_MAXSIZE=400M -e CCACHE_UMASK=0022 -e CCACHE_COMPILERCHECK=content \
           -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
-          espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 \
+          "$SDK" \
           bash -euc 'ccache -z; trap "ccache -s" EXIT; bash -euc "$BUILD_COMMAND"'
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && steps.cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/idf-ccache
         key: ${{ steps.cache.outputs.cache-primary-key }}
