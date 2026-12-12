@@ -27,7 +27,7 @@ timeout test also runs the C3 build and rollback simulation.
 
 ## Cut a source release
 
-1. Use Node 24 and run `npm ci`. Add a changeset with `npm run changeset` for each change intended for release.
+1. Use Node 26 and run `npm ci`. Add a changeset with `npm run changeset` for each change intended for release.
 2. On a branch from current `main`, run `npm run version:release`. Open a PR with the updated package version and changelog. Review the release notes and wait for the firmware and host checks to pass before merging.
 3. In **Actions → Firmware release**, run the workflow on `main` and select **Create a source-only GitHub release draft**. Review the draft before publishing it. GitHub supplies the source archives.
 4. Publish the draft in GitHub when the source is ready. Every published version gets its own tag. Fixes require a new version.
