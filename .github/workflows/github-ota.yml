@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      rebuild:
+        description: Rebuild with ESP-IDF even if the firmware inputs are unchanged
+        type: boolean
+        default: false
       test_health_timeout:
         description: Also withhold health signals through the five-minute rollback deadline
         type: boolean
@@ -41,10 +45,12 @@ jobs:
           "$openssl" pkey -in "$tmp/test.pem" -pubout -out "$tmp/public.pem"
           "$openssl" pkeyutl -sign -rawin -inkey "$tmp/test.pem" -in package.json -out "$tmp/signature"
           "$openssl" pkeyutl -verify -rawin -pubin -inkey "$tmp/public.pem" -in package.json -sigfile "$tmp/signature"
-      - name: Compile the ESP32-C3 direct OTA profile
+      - name: Prepare the ESP32-C3 direct OTA profile
         uses: ./.github/actions/idf-build
         with:
           profile: esp32c3-wifi-direct
+          build: build-direct-ci
+          rebuild: ${{ inputs.rebuild || false }}
           command: |
             head -c 2592 /dev/urandom > /tmp/build-test-public.bin
             idf.py -B build-direct-ci -D IDF_TARGET="$TARGET" \
@@ -53,12 +59,12 @@ jobs:
               -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
               -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
               -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
-            grep -Fxq "#define CONFIG_IDF_TARGET_ESP32C3 1" build-direct-ci/config/sdkconfig.h
-            grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
-            grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
-            test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
-      - name: Check dependency lock
+      - name: Check image size, OTA settings and dependency lock
         run: |
+          grep -Fxq "#define CONFIG_IDF_TARGET_ESP32C3 1" build-direct-ci/config/sdkconfig.h
+          grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
+          grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
+          test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
           git diff --exit-code -- dependencies.lock
 
       - name: Verify recovery in esp-emu

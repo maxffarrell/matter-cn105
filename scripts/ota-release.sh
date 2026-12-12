@@ -96,6 +96,10 @@ if [[ $1 == --package-board ]]; then
 fi
 details=$("$root/scripts/fw" verify "$build" "$chip" "$pid" "$number" "$version")
 commit=$(git -C "$root" rev-parse HEAD)
+if [[ -f "$build/ci-commit" ]]; then
+    commit=$(cat "$build/ci-commit")
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid CI build commit'
+fi
 result="{\"profile\":\"$profile\",\"vendorId\":65521,\"productId\":$((pid)),\"softwareVersion\":$number,\"softwareVersionString\":\"$version\",\"sourceCommit\":\"$commit\",$details}"
 if [[ $profile == "$bench" ]]; then
     out="$root/build-release-artifacts"

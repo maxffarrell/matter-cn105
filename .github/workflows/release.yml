@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      rebuild:
+        description: Rebuild with ESP-IDF even if the firmware inputs are unchanged
+        type: boolean
+        default: false
       test_health_timeout:
         description: Include the five-minute rollback deadline for all emulated boards
         type: boolean
@@ -64,6 +68,7 @@ jobs:
         uses: ./.github/actions/idf-build
         with:
           profile: esp32c3-wifi-bench
+          rebuild: ${{ inputs.rebuild || false }}
           command: |
             idf.py -B build -D IDF_TARGET="$TARGET" -D SDKCONFIG=/tmp/sdkconfig \
               -D "SDKCONFIG_DEFAULTS=$DEFAULTS" build
@@ -112,6 +117,7 @@ jobs:
         uses: ./.github/actions/idf-build
         with:
           profile: ${{ matrix.profile }}
+          rebuild: ${{ inputs.rebuild || false }}
           command: |
             idf.py -B build -D IDF_TARGET="$TARGET" -D SDKCONFIG_DEFAULTS="$DEFAULTS" build
       - name: Package and check board firmware
