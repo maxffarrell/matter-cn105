@@ -1,4 +1,4 @@
-"""Build and verify an isolated ESP32-C3 Matter OTA image for bench testing."""
+"""Check board builds and package the isolated ESP32-C3 bench OTA image."""
 
 import argparse
 import base64
@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "esp32c3-wifi-bench"
+BOARD_PROFILES = ("esp32c3-wifi", "esp32s3-wifi", "esp32c6-wifi", "esp32c6-thread")
 VID = 0xFFF1
 PID = 0x8001
 
@@ -28,40 +29,52 @@ def release_version():
     return version, major * 1_000_000 + minor * 1_000 + patch
 
 
-def verify_build(build, version, software_version):
+def verify_build(build, version, software_version, profile=PROFILE):
+    target, transport = profile.split("-")[:2]
+    pid = PID if profile == PROFILE else 0x8000
     config = (build / "config" / "sdkconfig.h").read_text()
     expected_config = {
-        "CONFIG_IDF_TARGET_ESP32C3": "1",
+        f"CONFIG_IDF_TARGET_{target.upper()}": "1",
+        f"CONFIG_{transport.upper()}_NETWORK_COMMISSIONING_DRIVER": "1",
         "CONFIG_DEVICE_VENDOR_ID": "0xFFF1",
-        "CONFIG_DEVICE_PRODUCT_ID": "0x8001",
+        "CONFIG_DEVICE_PRODUCT_ID": f"0x{pid:04X}",
         "CONFIG_ENABLE_OTA_REQUESTOR": "1",
-        "CONFIG_CN105_UART_RX_PIN": "-1",
-        "CONFIG_CN105_UART_TX_PIN": "-1",
     }
+    if profile == PROFILE:
+        expected_config.update(CONFIG_CN105_UART_RX_PIN="-1", CONFIG_CN105_UART_TX_PIN="-1")
+    other = "WIFI" if transport == "thread" else "THREAD"
+    if f"#define CONFIG_{other}_NETWORK_COMMISSIONING_DRIVER 1" in config.splitlines():
+        raise ValueError(f"Unexpected second network driver for {profile}.")
+    with (build / "build.ninja").open() as ninja:
+        versions = {match for line in ninja if "CHIP_CONFIG_SOFTWARE_VERSION_NUMBER" in line
+                    for match in re.findall(r"-DCHIP_CONFIG_SOFTWARE_VERSION_NUMBER=(\d+)\b", line)}
+    if versions != {str(software_version)}:
+        raise ValueError("Matter software version does not match package.json.")
     for key, value in expected_config.items():
         if f"#define {key} {value}" not in config.splitlines():
-            raise ValueError(f"Unexpected bench configuration for {key}.")
+            raise ValueError(f"Unexpected {profile} configuration for {key}.")
 
     app = build / "matter_cn105.bin"
     image = build / "matter_cn105.ota"
     app_bytes = app.read_bytes()
     image_info = subprocess.check_output(
-        [sys.executable, "-m", "esptool", "--chip", "esp32c3", "image-info", str(app)], text=True
+        [sys.executable, "-m", "esptool", "--chip", target, "image-info", str(app)], text=True
     )
     if (
         not re.search(rf"^App version: {re.escape(version)}\s*$", image_info, re.MULTILINE)
         or not re.search(r"^Validation hash: [0-9a-f]+ \(valid\)$", image_info, re.MULTILINE)
     ):
-        raise ValueError("ESP32-C3 app version or image hash did not validate.")
+        raise ValueError(f"{target} app version or image hash did not validate.")
 
-    partitions = (ROOT / "partitions.csv").read_text().splitlines()
-    slots = {}
-    for line in partitions:
-        fields = [field.strip() for field in line.split(",")]
-        if len(fields) > 4 and fields[1] == "app" and fields[2] in {"ota_0", "ota_1"}:
-            slots[fields[2]] = int(fields[4], 0)
+    idf = Path(json.loads((build / "project_description.json").read_text())["idf_path"])
+    sys.path.insert(0, str(idf / "components/partition_table"))
+    import gen_esp32part
+
+    table = gen_esp32part.PartitionTable.from_binary((build / "partition_table/partition-table.bin").read_bytes())
+    table.verify()
+    slots = {p.name: p.size for p in table if p.type == 0 and p.subtype in (16, 17)}
     if slots.keys() != {"ota_0", "ota_1"} or len(app_bytes) > min(slots.values()):
-        raise ValueError("Application must fit both bench OTA slots.")
+        raise ValueError("Application must fit both OTA slots.")
 
     tool_path = (
         ROOT / "managed_components/espressif__esp_matter/connectedhomeip/connectedhomeip"
@@ -76,7 +89,7 @@ def verify_build(build, version, software_version):
     fields = tool.HeaderTag
     expected_header = {
         fields.VENDOR_ID: VID,
-        fields.PRODUCT_ID: PID,
+        fields.PRODUCT_ID: pid,
         fields.VERSION: software_version,
         fields.VERSION_STRING: version,
         fields.PAYLOAD_SIZE: len(app_bytes),
@@ -89,15 +102,17 @@ def verify_build(build, version, software_version):
         or payload != app_bytes
         or any(header.get(key) != value for key, value in expected_header.items())
     ):
-        raise ValueError("Matter OTA header or payload did not match the expected bench image.")
+        raise ValueError("Matter OTA header or payload did not match the expected image.")
 
     digest = hashlib.sha256(image_bytes).digest()
     return image_bytes, {
-        "profile": PROFILE,
+        "profile": profile,
         "vendorId": VID,
-        "productId": PID,
+        "productId": pid,
         "softwareVersion": software_version,
         "softwareVersionString": version,
+        "appSize": len(app_bytes),
+        "slotHeadroom": min(slots.values()) - len(app_bytes),
         "otaFileSize": len(image_bytes),
         "sha256": digest.hex(),
         "sha256Base64": base64.b64encode(digest).decode("ascii"),
@@ -135,9 +150,19 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print-version", action="store_true", help="Print the stable release version without building.")
     mode.add_argument("--print-software-version", action="store_true", help="Print the Matter software version number.")
+    mode.add_argument("--print-build-version", action="store_true", help="Print the version pair as a CMake list.")
+    mode.add_argument("--verify-board", choices=BOARD_PROFILES, help="Verify a default board build and its Matter OTA.")
+    parser.add_argument("--build-dir", type=Path, help="ESP-IDF build directory for --verify-board.")
     args = parser.parse_args()
+    if bool(args.verify_board) != bool(args.build_dir):
+        parser.error("Use --verify-board and --build-dir together.")
     version, software_version = release_version()
-    if args.print_version:
+    if args.verify_board:
+        _, manifest = verify_build(args.build_dir.resolve(), version, software_version, args.verify_board)
+        print(json.dumps(manifest, indent=2))
+    elif args.print_build_version:
+        print(f"{version};{software_version}")
+    elif args.print_version:
         print(version)
     elif args.print_software_version:
         print(software_version)

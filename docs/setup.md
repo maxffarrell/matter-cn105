@@ -19,9 +19,44 @@
 4. In Apple Home, choose **Add Accessory** and enter the Matter code from the serial log. After commissioning, the optional dashboard is available at the board's LAN IP address or its Wi-Fi `.local` name. Its **Auto** theme follows the browser's color preference.
 5. Follow the [first hardware test](first-hardware-test.md) before connecting the adapter to the heat pump. Verify the adapter's pinout and logic levels first. ESP32 GPIOs are not 5 V tolerant.
 
-## Other boards
+## Choose a board and network
 
-For ESP32-S3 or ESP32-C6 over Wi-Fi, use the corresponding target (`esp32s3` or `esp32c6`), build directory and generated sdkconfig. For ESP32-C6 over Thread, set `-D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.c6-thread'` and use a compatible Thread Border Router. The dashboard requires a routable IP address.
+| Board | Network | Build profile |
+| --- | --- | --- |
+| ESP32-C3 | Wi-Fi | `esp32c3-wifi` |
+| ESP32-S3 | Wi-Fi | `esp32s3-wifi` |
+| ESP32-C6 | Wi-Fi | `esp32c6-wifi` |
+| ESP32-C6 | Thread | `esp32c6-thread` |
+
+The two C6 builds use different Matter commissioning drivers. Choose Wi-Fi
+for a wireless LAN or Thread for a mesh with a compatible Thread Border
+Router. These builds do not switch networks automatically. Keep each build
+in its own directory so Wi-Fi settings cannot carry over to Thread.
+
+### Check a development build
+
+The default app and Matter versions come from `package.json`. Use a fresh
+build directory if an older build cached a version. To override the version
+for a bench test, set both `PROJECT_VER` and `PROJECT_VER_NUMBER`.
+
+With ESP-IDF active, choose a profile from the table and run the following
+in Bash. This builds and checks the local development image without flashing.
+
+```bash
+profile=esp32c6-thread
+target="${profile%-*}"
+defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
+if [[ "$profile" == esp32c6-thread ]]; then
+  defaults="$defaults;sdkconfig.defaults.c6-thread"
+fi
+idf.py -B "build-$profile" -D SDKCONFIG="sdkconfig.$profile" \
+  -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
+python scripts/ota-release.py --verify-board "$profile" --build-dir "build-$profile"
+```
+
+These default builds use unsigned Matter OTA packages and a shared test
+product ID. Keep them on a matching isolated bench. For enrolled ESP32-C3
+controllers see the [signed release instructions](releases.md#direct-github-ota).
 
 ## Give your device a name
 

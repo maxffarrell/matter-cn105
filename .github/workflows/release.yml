@@ -66,9 +66,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  board-versions:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [esp32c3-wifi, esp32s3-wifi, esp32c6-wifi, esp32c6-thread]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify default firmware and Matter versions
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          docker run --rm --volume "$PWD:/project" --workdir /project \
+            -e PROFILE -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
+            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
+            bash -euc '
+              target="${PROFILE%-*}"
+              defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
+              if [[ "$PROFILE" == esp32c6-thread ]]; then
+                defaults="$defaults;sdkconfig.defaults.c6-thread"
+              fi
+              idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
+              python scripts/ota-release.py --verify-board "$PROFILE" --build-dir build
+            '
+
   source-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release
-    needs: [checks, ota]
+    needs: [checks, ota, board-versions]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

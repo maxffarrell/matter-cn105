@@ -72,8 +72,8 @@ def package(args):
     cache = (build / "CMakeCache.txt").read_text()
     config = (build / "config/sdkconfig.h").read_text()
     key_path = build_value(cache, r"^MATTER_CN105_OTA_PQ_PUBLIC_KEY:FILEPATH=(.+)$", "the trust anchor")
-    version = build_value(cache, r"^PROJECT_VER:STRING=(.+)$", "the software version")
-    number = int(build_value(cache, r"^PROJECT_VER_NUMBER:STRING=(\d+)$", "the software version number"))
+    version = build_value(cache, r"^(?:CN105_BUILD_VERSION:INTERNAL|PROJECT_VER:STRING)=(.+)$", "the software version")
+    number = int(build_value(cache, r"^(?:CN105_BUILD_NUMBER:INTERNAL|PROJECT_VER_NUMBER:STRING)=(\d+)$", "the software version number"))
     vendor = int(build_value(config, r"^#define CONFIG_DEVICE_VENDOR_ID (0x[0-9A-Fa-f]+)$", "the vendor ID"), 16)
     product = int(build_value(config, r"^#define CONFIG_DEVICE_PRODUCT_ID (0x[0-9A-Fa-f]+)$", "the product ID"), 16)
     if re.search(r"^#define CONFIG_APP_PROJECT_VER_FROM_CONFIG 1$", config, re.MULTILINE):

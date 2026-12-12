@@ -1,8 +1,26 @@
 cmake_minimum_required(VERSION 3.16)
 
 if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
-    set(PROJECT_VER "0.1.0" CACHE STRING "Matter software version label")
-    set(PROJECT_VER_NUMBER 1 CACHE STRING "Matter software version number")
+    # Resolve defaults on every configure. Cached defaults survive a package version bump.
+    if(NOT DEFINED PROJECT_VER AND NOT DEFINED PROJECT_VER_NUMBER)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/package.json" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.py")
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.py" --print-build-version
+            OUTPUT_VARIABLE release_version OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE version_status)
+        if(NOT version_status EQUAL 0)
+            message(FATAL_ERROR "Could not read the firmware version from package.json")
+        endif()
+        list(GET release_version 0 PROJECT_VER)
+        list(GET release_version 1 PROJECT_VER_NUMBER)
+    elseif(NOT DEFINED PROJECT_VER OR NOT DEFINED PROJECT_VER_NUMBER)
+        message(FATAL_ERROR "Override PROJECT_VER and PROJECT_VER_NUMBER together")
+    endif()
+    # Export the effective pair for the offline signer without pinning the next build.
+    set(CN105_BUILD_VERSION "${PROJECT_VER}" CACHE INTERNAL "Firmware version label")
+    set(CN105_BUILD_NUMBER "${PROJECT_VER_NUMBER}" CACHE INTERNAL "Matter software version")
     set(MATTER_CN105_OTA_PQ_PUBLIC_KEY "" CACHE FILEPATH "Raw ML-DSA-87 OTA verification key")
     set(MATTER_CN105_GITHUB_OTA_REPO "" CACHE STRING "Public GitHub owner/repo for direct OTA")
     set(MATTER_CN105_GITHUB_OTA_PROFILE "" CACHE STRING "Firmware profile for direct OTA")
