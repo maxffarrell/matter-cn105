@@ -23,13 +23,24 @@
 
 | Board | Network | Build profile |
 | --- | --- | --- |
+| ESP32 | Wi-Fi | `esp32-wifi` |
+| ESP32-C2 | Wi-Fi | `esp32c2-wifi` |
 | ESP32-C3 | Wi-Fi | `esp32c3-wifi` |
 | ESP32-S3 | Wi-Fi | `esp32s3-wifi` |
+| ESP32-C61 | Wi-Fi | `esp32c61-wifi` |
+| ESP32-C5 | Wi-Fi + Thread | `esp32c5-dual` |
 | ESP32-C6 | Wi-Fi + Thread | `esp32c6-dual` |
+| ESP32-H2 | Thread | `esp32h2-thread` |
 
-The C6 uses one image for both networks. Wi-Fi is the primary Matter
+Each build requires at least 4 MiB of flash. UART is disabled by default
+except on S3 and C6 (RX 18, TX 17). Verify the pins against the specific
+module before enabling CN105. Build support alone does not establish that
+a particular adapter has been tested.
+
+The C5 and C6 each use one image for both networks. Wi-Fi is the primary Matter
 interface (endpoint 0). Thread uses the secondary interface (endpoint 3)
-and needs a Thread Border Router. The C6 joins as an end device.
+and needs a Thread Border Router. The H2 uses Thread on endpoint 0.
+All three join Thread as end devices.
 
 Use a controller that can provision the secondary network to set up both
 links. Some controllers may offer only Wi-Fi. Automatic failover between
@@ -54,13 +65,34 @@ idf.py -B "build-$profile" -D SDKCONFIG="sdkconfig.$profile" \
 python scripts/ota-release.py --verify-board "$profile" --build-dir "build-$profile"
 ```
 
-The C6 build trims logs and omits the interactive shell to fit both OTA
+The C5 and C6 builds trim logs and omit the interactive shell to fit both OTA
 slots. The serial monitor still prints the manual setup code before pairing.
 
 These development builds use unsigned Matter OTA packages and a shared test
 product ID. Bootloader rollback is disabled by default. Use them only on a
 matching isolated bench. For enrolled ESP32-C3
 controllers see the [signed release instructions](releases.md#direct-github-ota).
+
+### Run all profiles in GitHub Actions
+
+Open [Firmware release](https://github.com/maxffarrell/matter-cn105/actions/workflows/release.yml),
+choose **Run workflow**, select the branch and leave **Create a source-only
+GitHub release draft** unchecked. Pull requests targeting main and pushes
+to main also start the checks.
+
+The host tests run once. Each board job builds an app and Matter OTA,
+checks the version and payload against the app, checks both slots and
+reports the remaining space. Download the matching `bench-<profile>`
+artifact within seven days. It contains the app, OTA, verification JSON
+and SHA-256 checksums. It does not include a bootloader or partition table.
+Use the USB build procedure for first installation.
+
+From a pushed branch you can also run
+
+```sh
+gh workflow run release.yml --ref "$(git branch --show-current)" -f draft_source_release=false
+gh run list --workflow release.yml --limit 3
+```
 
 ## Give your device a name
 

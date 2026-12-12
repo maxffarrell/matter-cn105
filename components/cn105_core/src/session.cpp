@@ -19,6 +19,7 @@ void Session::start(uint64_t now_ms) {
     parser_.reset();
     pending_ = Pending::None;
     queued_.reset();
+    awaiting_power_report_ = false;
     link_established_ = false;
     poll_index_ = 0;
     retries_ = 0;
@@ -26,11 +27,23 @@ void Session::start(uint64_t now_ms) {
     send_connect(now_ms);
 }
 
-bool Session::enqueue(const ControlRequest &request) {
+bool Session::enqueue(const ControlRequest &request, uint64_t requested_ms) {
     if (!state_.connected || request.empty()) return false;
+    if (request.power == Power::On &&
+        (awaiting_power_report_ || (queued_ && queued_->power == Power::Off))) return false;
     if (!queued_) queued_ = ControlRequest{};
-    if (request.power) queued_->power = request.power;
-    if (request.mode) queued_->mode = request.mode;
+    if (request.power == Power::Off) {
+        // An explicit stop wins over grouped writes until confirmed by the unit.
+        queued_->power = Power::Off;
+        queued_->mode.reset();
+    } else if (request.power == Power::On) {
+        // A mode change while running must never reassert power after a remote stop.
+        if (state_.power == Power::Off && !queued_->power) {
+            queued_->power = Power::On;
+            start_requested_ms_ = requested_ms;
+        }
+    }
+    if (request.mode && queued_->power != Power::Off) queued_->mode = request.mode;
     if (request.target_temperature_c) queued_->target_temperature_c = request.target_temperature_c;
     if (request.fan) queued_->fan = request.fan;
     if (request.vane) queued_->vane = request.vane;
@@ -58,7 +71,15 @@ void Session::send_next(uint64_t now_ms) {
         return;
     }
     if (queued_) {
+        // Include time spent in the UART queue. A later fan or setpoint write
+        // must not extend the lifetime of an earlier start.
+        if (queued_->power == Power::On &&
+            (now_ms - start_requested_ms_ >= kResponseTimeoutMs || state_.power != Power::Off)) {
+            queued_->power.reset();
+            queued_->mode.reset();
+        }
         const auto packet = make_control_request(*queued_);
+        if (queued_->power) awaiting_power_report_ = true;
         // A lost acknowledgement does not establish that the unit failed to start.
         const bool retry = queued_->power != Power::On;
         queued_.reset();
@@ -75,6 +96,10 @@ void Session::send_next(uint64_t now_ms) {
 void Session::tick(uint64_t now_ms) {
     if (pending_ != Pending::None && now_ms >= deadline_ms_) {
         ++state_.timeouts;
+        if (queued_ && queued_->power == Power::On) {
+            queued_->power.reset();
+            queued_->mode.reset();
+        }
         if (retry_pending_ && ++retries_ <= kMaxRetries) {
             write_(last_packet_.data(), last_packet_size_);
             deadline_ms_ = now_ms + kResponseTimeoutMs;
@@ -113,13 +138,25 @@ void Session::handle_frame(const Frame &frame, uint64_t now_ms) {
         pending_ = Pending::None;
         poll_index_ = 0;  // Confirm writes by reading settings first.
     } else if (frame.command == 0x62) {
+        const auto previous_power = state_.power;
         changed = apply_response(frame, state_);
+        if (queued_ && queued_->power != Power::Off && previous_power != state_.power) {
+            // A physical control changed power while the write was waiting.
+            queued_->power.reset();
+            queued_->mode.reset();
+        }
         if (pending_ == Pending::Info && frame.payload_length == 16 && frame.payload[0] == pending_info_code_) {
             pending_ = Pending::None;
-            if (!state_.connected && pending_info_code_ == kPollCodes.front()) {
+            if (pending_info_code_ == kPollCodes.front()) {
                 const uint8_t power = frame.payload[3];
-                state_.connected = power == static_cast<uint8_t>(Power::Off) || power == static_cast<uint8_t>(Power::On);
-                if (!state_.connected) poll_index_ = 0;
+                if (power == static_cast<uint8_t>(Power::Off) || power == static_cast<uint8_t>(Power::On)) {
+                    state_.connected = true;
+                    awaiting_power_report_ = false;
+                } else {
+                    queued_.reset();
+                    state_.connected = false;
+                    poll_index_ = 0;
+                }
             }
         }
     }

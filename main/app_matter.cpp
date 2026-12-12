@@ -124,7 +124,8 @@ void update_attribute(uint32_t cluster_id, uint32_t attribute_id, esp_matter_att
 esp_err_t attribute_update(attribute::callback_type_t type, uint16_t endpoint_id, uint32_t cluster_id,
                            uint32_t attribute_id, esp_matter_attr_val_t *value, void *) {
     if (type != attribute::PRE_UPDATE || publishing ||
-        (endpoint_id != thermostat_endpoint_id && endpoint_id != fan_endpoint_id))
+        !thermostat_endpoint_id || !fan_endpoint_id ||
+        endpoint_id != (cluster_id == FanControl::Id ? fan_endpoint_id : thermostat_endpoint_id))
         return ESP_OK;
 
     cn105::ControlRequest request;
@@ -180,7 +181,7 @@ void device_event(const ChipDeviceEvent *event, intptr_t) {
         event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started &&
         chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
 #if CONFIG_THREAD_NETWORK_COMMISSIONING_DRIVER && CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER && !CHIP_PROGRESS_LOGGING
-        // The size-optimized C6 omits CHIP progress logs, including the setup code.
+        // The size-optimized dual build omits CHIP progress logs, including the setup code.
         char buffer[chip::kManualSetupLongCodeCharLength + 2]; // Check digit and terminator.
         chip::MutableCharSpan code(buffer);
         if (GetManualPairingCode(code, chip::RendezvousInformationFlag::kBLE) == CHIP_NO_ERROR)

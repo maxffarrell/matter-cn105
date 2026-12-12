@@ -20,7 +20,7 @@ public:
     void start(uint64_t now_ms);
     void tick(uint64_t now_ms);
     void feed(uint8_t byte, uint64_t now_ms);
-    bool enqueue(const ControlRequest &request);
+    bool enqueue(const ControlRequest &request, uint64_t requested_ms);
     const State &state() const { return state_; }
 
 private:
@@ -37,6 +37,8 @@ private:
     FrameParser parser_;
     State state_;
     std::optional<ControlRequest> queued_;
+    uint64_t start_requested_ms_ = 0;
+    bool awaiting_power_report_ = false;
     Pending pending_ = Pending::None;
     bool link_established_ = false;
     bool retry_pending_ = true;

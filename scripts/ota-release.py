@@ -15,7 +15,10 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "esp32c3-wifi-bench"
-BOARD_PROFILES = ("esp32c3-wifi", "esp32s3-wifi", "esp32c6-dual")
+BOARD_PROFILES = (
+    "esp32-wifi", "esp32c2-wifi", "esp32c3-wifi", "esp32c61-wifi",
+    "esp32s3-wifi", "esp32c5-dual", "esp32c6-dual", "esp32h2-thread",
+)
 VID = 0xFFF1
 PID = 0x8001
 
@@ -35,28 +38,31 @@ def verify_build(build, version, software_version, profile=PROFILE):
     config = set((build / "config" / "sdkconfig.h").read_text().splitlines())
     expected_config = {
         f"CONFIG_IDF_TARGET_{target.upper()}": "1",
-        "CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER": "1",
-        "CONFIG_WIFI_NETWORK_ENDPOINT_ID": "0",
+        "CONFIG_ENABLE_CHIPOBLE": "1",
         "CONFIG_DEVICE_VENDOR_ID": "0xFFF1",
         "CONFIG_DEVICE_PRODUCT_ID": f"0x{pid:04X}",
         "CONFIG_ENABLE_OTA_REQUESTOR": "1",
     }
-    if profile == PROFILE:
+    if profile == PROFILE or target not in ("esp32s3", "esp32c6"):
         expected_config.update(CONFIG_CN105_UART_RX_PIN="-1", CONFIG_CN105_UART_TX_PIN="-1")
-    if transport == "dual":
+    if transport in ("wifi", "dual"):
+        expected_config.update(CONFIG_ENABLE_WIFI_STATION="1", CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER="1",
+                               CONFIG_WIFI_NETWORK_ENDPOINT_ID="0")
+    elif "#define CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER 1" in config:
+        raise ValueError(f"Unexpected Wi-Fi driver for {profile}.")
+    if transport in ("dual", "thread"):
         expected_config.update(
-            CONFIG_ENABLE_WIFI_STATION="1",
             CONFIG_ENABLE_MATTER_OVER_THREAD="1",
-            CONFIG_LWIP_IPV6_AUTOCONFIG="1",
             CONFIG_THREAD_NETWORK_COMMISSIONING_DRIVER="1",
-            CONFIG_THREAD_NETWORK_ENDPOINT_ID="3",
+            CONFIG_THREAD_NETWORK_ENDPOINT_ID="3" if transport == "dual" else "0",
             CONFIG_OPENTHREAD_MTD="1",
-            CONFIG_ESP_COEX_SW_COEXIST_ENABLE="1",
             CONFIG_OPENTHREAD_SRP_CLIENT="1",
             CONFIG_OPENTHREAD_DNS_CLIENT="1",
         )
     elif "#define CONFIG_THREAD_NETWORK_COMMISSIONING_DRIVER 1" in config:
-        raise ValueError(f"Unexpected second network driver for {profile}.")
+        raise ValueError(f"Unexpected Thread driver for {profile}.")
+    if transport == "dual":
+        expected_config.update(CONFIG_LWIP_IPV6_AUTOCONFIG="1", CONFIG_ESP_COEX_SW_COEXIST_ENABLE="1")
     with (build / "build.ninja").open() as ninja:
         versions = {match for line in ninja if "CHIP_CONFIG_SOFTWARE_VERSION_NUMBER" in line
                     for match in re.findall(r"-DCHIP_CONFIG_SOFTWARE_VERSION_NUMBER=(\d+)\b", line)}
@@ -66,11 +72,12 @@ def verify_build(build, version, software_version, profile=PROFILE):
         if f"#define {key} {value}" not in config:
             raise ValueError(f"Unexpected {profile} configuration for {key}.")
 
-    if transport == "dual":
+    if transport in ("dual", "thread"):
         # Enabling both drivers in Kconfig alone can still leave the second
         # interface out of the application. Check live symbols after linking.
-        required = {"ESPWiFiDriver::Init(", "GenericThreadDriver::Init(",
-                    "secondary_network_interface::create("}
+        required = {"GenericThreadDriver::Init("}
+        if transport == "dual":
+            required.update({"ESPWiFiDriver::Init(", "secondary_network_interface::create("})
         with (build / "matter_cn105.map").open() as link_map:
             for line in link_map:
                 if re.match(r"^\s+0x0*[1-9a-f][0-9a-f]*\s+", line):
@@ -174,6 +181,7 @@ def build_package(version, software_version):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-boards", action="store_true", help="Print the GitHub Actions matrix as JSON.")
     mode.add_argument("--print-version", action="store_true", help="Print the stable release version without building.")
     mode.add_argument("--print-software-version", action="store_true", help="Print the Matter software version number.")
     mode.add_argument("--print-build-version", action="store_true", help="Print the version pair as a CMake list.")
@@ -183,7 +191,9 @@ if __name__ == "__main__":
     if bool(args.verify_board) != bool(args.build_dir):
         parser.error("Use --verify-board and --build-dir together.")
     version, software_version = release_version()
-    if args.verify_board:
+    if args.list_boards:
+        print(json.dumps(BOARD_PROFILES))
+    elif args.verify_board:
         _, manifest = verify_build(args.build_dir.resolve(), version, software_version, args.verify_board)
         print(json.dumps(manifest, indent=2))
     elif args.print_build_version:

@@ -14,7 +14,7 @@ The controller reads settings back from the indoor unit, so changes made with th
 
 ## Get connected
 
-You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to your board, and a Matter controller. The published firmware targets **ESP32-C3 over Wi-Fi**. You can also [build from source](docs/setup.md#choose-a-board-and-network) for ESP32-S3 over Wi-Fi or ESP32-C6 with Wi-Fi and Thread in one image.
+You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to your board, and a Matter controller. The published firmware targets **ESP32-C3 over Wi-Fi**. The [eight development builds](docs/setup.md#choose-a-board-and-network) include Wi-Fi, Thread and combined Wi-Fi + Thread options.
 
 1. [Set up the ESP32 over USB](docs/setup.md) with the adapter disconnected from the heat pump.
 2. In Apple Home, choose **Add Accessory** and enter the Matter setup code. This independent project uses Matter test credentials. You may see an uncertified accessory warning.
@@ -37,7 +37,7 @@ ctest --test-dir build-host --output-on-failure
 
 The [agent and contributor guide](AGENTS.md) maps the code and explains how to verify changes. The [validation notes](docs/validation.md) track hardware coverage and outstanding tests.
 
-See the [release guide](docs/releases.md) for packaging and signing.
+[Run all board checks in GitHub Actions](docs/setup.md#run-all-profiles-in-github-actions) or see the [release guide](docs/releases.md) for packaging and signing.
 
 </details>
 

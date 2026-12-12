@@ -5,10 +5,10 @@ The first live test should establish electrical safety and read-only communicati
 ## Before connecting CN105
 
 1. Confirm the exact indoor-unit model, CN105 connector pinout, adapter schematic, logic voltage, and board pin map. CN105 commonly supplies 5 V; the ESP GPIOs are 3.3 V and are not 5 V tolerant.
-2. Verify the configured UART pins against USB/JTAG, flash, boot straps, and board peripherals. On ESP32-C3, CN105 UART stays disabled until both GPIOs are configured. On ESP32-S3 and ESP32-C6 the defaults are RX 18 and TX 17.
+2. Verify the configured UART pins against USB/JTAG, flash, boot straps, and board peripherals. ESP32-S3 and ESP32-C6 default to RX 18 and TX 17. The other development profiles leave UART disabled until both GPIOs are configured.
 3. Flash the correct target image over USB while the adapter is disconnected from the indoor unit.
 4. Monitor serial output and confirm the board boots, prints a Matter commissioning code, and does not reset repeatedly.
-5. Commission while still disconnected. For Thread on the C6, use a working Thread Border Router and a controller that can provision the [secondary interface](setup.md#choose-a-board-and-network).
+5. Commission while still disconnected. For Thread on the C5 or C6, use a working Thread Border Router and a controller that can provision the [secondary interface](setup.md#choose-a-board-and-network).
 
 ## Read-only connection test
 

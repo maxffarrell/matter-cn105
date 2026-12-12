@@ -24,6 +24,7 @@ constexpr const char *kTag = "cn105_uart";
 constexpr size_t kRxBufferSize = 256;
 
 struct ControlMessage {
+    uint64_t requested_ms;
     uint32_t connection_epoch;
     uint8_t fields;
     uint8_t power;
@@ -70,7 +71,7 @@ void uart_task(void *) {
             if (message.fields & 0x04) request.target_temperature_c = message.temperature;
             if (message.fields & 0x08) request.fan = static_cast<cn105::Fan>(message.fan);
             if (message.fields & 0x10) request.vane = static_cast<cn105::Vane>(message.vane);
-            session->enqueue(request);
+            session->enqueue(request, message.requested_ms);
         }
         const int count = uart_read_bytes(static_cast<uart_port_t>(CONFIG_CN105_UART_PORT), bytes, sizeof(bytes),
                                           pdMS_TO_TICKS(20));
@@ -119,6 +120,7 @@ bool cn105_enqueue(const cn105::ControlRequest &request) {
     const auto epoch = connection_epoch.load();
     if (!(epoch & 1) || request.empty()) return false;
     ControlMessage message{};
+    message.requested_ms = now_ms();
     message.connection_epoch = epoch;
     if (request.power) { message.fields |= 0x01; message.power = static_cast<uint8_t>(*request.power); }
     if (request.mode) { message.fields |= 0x02; message.mode = static_cast<uint8_t>(*request.mode); }

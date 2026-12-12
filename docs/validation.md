@@ -105,7 +105,8 @@ Still to verify on hardware or with an external service:
 
 - CN105 command application, remote synchronization, reconnect, and long-duration stability across indoor units.
 - Matter commissioning and control coverage with Google Home, Alexa, and SmartThings.
-- On a spare C6 running the combined image, check that Network Commissioning advertises Wi-Fi on endpoint 0 and Thread on endpoint 3. Verify the air conditioner and fan remain on endpoints 1 and 2.
+- On spare C5 and C6 boards running the combined image, check that Network Commissioning advertises Wi-Fi on endpoint 0 and Thread on endpoint 3. Verify the air conditioner and fan remain on endpoints 1 and 2.
+- Check H2 Thread commissioning on endpoint 0. Check boot, memory use, Bluetooth commissioning, Wi-Fi reconnect and UART pin selection on the original ESP32, C2 and C61.
 - Provision each network separately, then both together. Check discovery, control and persistence after a reboot. Disconnect each network in turn and test control on the remaining link, recovery after rejoin and Thread Border Router changes.
 - Model-specific power/energy scale, reset, rollover, compressor/runtime/outdoor-temperature support.
 - Matter OTA signature and target/version rejection, secure boot, flash encryption, and production credentials.

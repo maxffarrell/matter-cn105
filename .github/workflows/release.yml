@@ -1,6 +1,8 @@
 name: Firmware release
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -53,7 +55,7 @@ jobs:
             --volume "$PWD:/project" --workdir /project \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
             espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
-            python scripts/ota-release.py
+            bash -euc 'python test/check_recovery.py && python scripts/ota-release.py'
           git diff --exit-code -- dependencies.lock
       - name: Retain the bench package for private testing
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.private
@@ -66,19 +68,32 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  profiles:
+    runs-on: ubuntu-24.04
+    outputs:
+      boards: ${{ steps.matrix.outputs.boards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: matrix
+        run: echo "boards=$(python3 scripts/ota-release.py --list-boards)" >> "$GITHUB_OUTPUT"
+
   board-versions:
+    name: Build and verify ${{ matrix.profile }}
+    needs: profiles
+    env:
+      PROFILE: ${{ matrix.profile }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        profile: [esp32c3-wifi, esp32s3-wifi, esp32c6-dual]
+        profile: ${{ fromJSON(needs.profiles.outputs.boards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify default firmware and Matter versions
-        env:
-          PROFILE: ${{ matrix.profile }}
         run: |
           docker run --rm --volume "$PWD:/project" --workdir /project \
             -e PROFILE -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
@@ -87,8 +102,22 @@ jobs:
               target="${PROFILE%-*}"
               defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
               idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
-              python scripts/ota-release.py --verify-board "$PROFILE" --build-dir build
+              python scripts/ota-release.py --verify-board "$PROFILE" --build-dir build >build/verification.json
             '
+          mkdir artifacts
+          cp build/verification.json "artifacts/$PROFILE.json"
+          cp build/matter_cn105.bin "artifacts/$PROFILE.bin"
+          cp build/matter_cn105.ota "artifacts/$PROFILE.ota"
+          (cd artifacts && sha256sum *.bin *.ota >SHA256SUMS)
+          cat build/verification.json
+          jq -r '"### " + .profile, "Version \(.softwareVersionString) · Matter \(.softwareVersion)", "App \(.appSize) bytes · Free per OTA slot \(.slotHeadroom) bytes", "Unsigned bench build. Hardware and rollback unverified."' build/verification.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Save unsigned development images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ matrix.profile }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
 
   source-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release

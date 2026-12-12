@@ -124,13 +124,13 @@ void test_session() {
     CHECK(writes.size() == 1 && writes.back()[1] == 0x5A);
     cn105::ControlRequest on;
     on.power = cn105::Power::On;
-    CHECK(!session.enqueue(on));
+    CHECK(!session.enqueue(on, 350));
     fixture.receive(0x7A, {}, 50);
-    CHECK(!session.enqueue(on));
+    CHECK(!session.enqueue(on, 350));
     session.tick(300);
     CHECK(writes.back()[1] == 0x42 && writes.back()[5] == 0x02);
     fixture.receive(0x62, {0x02, 0, 0, 0, 1}, 350);
-    CHECK(session.enqueue(on));
+    CHECK(session.enqueue(on, 350));
     session.tick(600);
     CHECK(writes.back()[1] == 0x41);
     fixture.receive(0x61, {}, 650);
@@ -155,7 +155,7 @@ void test_power_on_is_not_retried() {
     cn105::ControlRequest heat;
     heat.power = cn105::Power::On;
     heat.mode = cn105::Mode::Heat;
-    CHECK(session.enqueue(heat));
+    CHECK(session.enqueue(heat, 350));
     session.tick(600);
     CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 0x01);
     const size_t write_count = writes.size();
@@ -180,7 +180,7 @@ void test_queued_start_is_discarded_on_disconnect() {
     CHECK(poll[1] == 0x42 && poll[5] == 0x03);
     cn105::ControlRequest on;
     on.power = cn105::Power::On;
-    CHECK(session.enqueue(on));
+    CHECK(session.enqueue(on, 350));
 
     session.tick(2100);
     fixture.receive(0x62, {0x06}, 2150);  // An unrelated response does not confirm the pending poll.
@@ -189,18 +189,82 @@ void test_queued_start_is_discarded_on_disconnect() {
     const size_t write_count = writes.size();
     session.tick(5100);
     CHECK(!session.state().connected && writes.size() == write_count);
-    CHECK(!session.enqueue(on));
+    CHECK(!session.enqueue(on, 350));
 
     session.tick(7100);
     CHECK(writes.back()[1] == 0x5A);
     fixture.connect(7150);
     session.tick(7700);
     CHECK(writes.back()[1] == 0x42);
-    CHECK(session.enqueue(on));  // A new request after reconnect still works.
+    CHECK(session.enqueue(on, 7700));  // A new request after reconnect still works.
     fixture.receive(0x62, {0x03}, 7750);
     session.tick(8000);
     CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 0x01);
 }
+void test_start_intent() {
+    cn105::ControlRequest start, stop, fan;
+    start.power = cn105::Power::On;
+    start.mode = cn105::Mode::Heat;
+    stop.power = cn105::Power::Off;
+    fan.fan = cn105::Fan::Speed2;
+    enum Scenario { StopWins, PollTimeout, Expired, RemoteStop, Duplicate, ChangeMode, RemoteCycle };
+    for (const auto scenario : {StopWins, PollTimeout, Expired, RemoteStop, Duplicate, ChangeMode, RemoteCycle}) {
+        SessionFixture fixture;
+        auto &[writes, session] = fixture;
+        session.start(0);
+        fixture.connect(50);
+        if (scenario == StopWins) {
+            CHECK(session.enqueue(start, 350));
+            CHECK(session.enqueue(stop, 400));
+            CHECK(!session.enqueue(start, 450));
+            session.tick(600);
+            CHECK(writes.back()[1] == 0x41 && writes.back()[6] == 1 && writes.back()[8] == 0);
+        } else if (scenario == PollTimeout) {
+            session.tick(600);
+            CHECK(session.enqueue(start, 1900));
+            session.tick(2100); // Poll timeout followed by a successful retry.
+            fixture.receive(0x62, {0x03}, 2150);
+            session.tick(2400);
+            CHECK(writes.back()[1] == 0x42);
+        } else if (scenario == Expired) {
+            CHECK(session.enqueue(start, 350));
+            CHECK(session.enqueue(fan, 1800));
+            session.tick(1850); // Late UART scheduling cannot refresh the start.
+            CHECK(writes.back()[1] == 0x41 && writes.back()[6] == 8);
+        } else if (scenario == RemoteStop) {
+            fixture.receive(0x62, {0x02, 0, 0, 1, 3}, 400);
+            CHECK(session.enqueue(start, 450)); // Change mode while running.
+            fixture.receive(0x62, {0x02, 0, 0, 0, 3}, 500);
+            session.tick(600);
+            CHECK(writes.back()[1] == 0x42);
+        } else if (scenario == Duplicate) {
+            CHECK(session.enqueue(start, 350));
+            session.tick(600);
+            CHECK(writes.back()[8] == 1);
+            CHECK(!session.enqueue(start, 610));
+            fixture.receive(0x61, {}, 650);
+            CHECK(!session.enqueue(start, 700));
+            session.tick(900);
+            CHECK(writes.back()[1] == 0x42);
+            fixture.receive(0x62, {0x02, 0, 0, 0, 1}, 950);
+            CHECK(session.enqueue(start, 1000));
+            session.tick(1200);
+            CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 1);
+        } else if (scenario == ChangeMode) {
+            fixture.receive(0x62, {0x02, 0, 0, 1, 3}, 400);
+            CHECK(session.enqueue(start, 450));
+            session.tick(600);
+            CHECK(writes.back()[1] == 0x41 && writes.back()[6] == 2);
+        } else {
+            CHECK(session.enqueue(start, 350));
+            fixture.receive(0x62, {0x02, 0, 0, 1, 3}, 400);
+            fixture.receive(0x62, {0x02, 0, 0, 0, 3}, 500);
+            session.tick(600);
+            CHECK(writes.back()[1] == 0x42);
+        }
+    }
+}
+
 void test_ota_health() {
     app::recovery::HealthWindow health;
     for (int i = 0; i < 30; ++i) CHECK(!health.observe(i * 1000000, i, true));
@@ -215,6 +279,7 @@ void test_ota_health() {
 }  // namespace
 
 int main() {
+    test_start_intent();
     test_ota_health();
     test_protocol();
     test_parser_and_decoding();

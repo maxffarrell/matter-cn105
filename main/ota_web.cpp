@@ -70,9 +70,6 @@ esp_err_t upload_signed_firmware(httpd_req_t *request) {
         std::strcmp(type, "application/octet-stream") != 0) {
         return reject(request, "415 Unsupported Media Type", "Use application/octet-stream.");
     }
-    ota_pq::UpdateSlotLock lock;
-    if (!lock) return reject(request, "409 Conflict", "An update is in progress.");
-
     const auto *running = esp_ota_get_running_partition();
     const auto *slot = esp_ota_get_next_update_partition(running);
     esp_ota_img_states_t state{};
@@ -99,6 +96,11 @@ esp_err_t upload_signed_firmware(httpd_req_t *request) {
         return reject(request, "403 Forbidden", "Firmware signature, identity, version, or size did not verify.");
     }
     trailer.reset();
+    // Only an authenticated release can contend with automatic OTA.
+    ota_pq::UpdateSlotLock lock;
+    if (!lock) return reject(request, "409 Conflict", "An update is in progress.");
+
+    // begin_web_image rechecks slot eligibility under the lock.
     if (!write_image(request, slot, release, deadline)) {
         return reject(request, "422 Unprocessable Content", "Firmware upload or image verification failed.");
     }

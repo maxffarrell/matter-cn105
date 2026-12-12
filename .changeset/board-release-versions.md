@@ -2,4 +2,4 @@
 "matter-cn105": patch
 ---
 
-Combine Wi-Fi and Thread in one ESP32-C6 image. Use the package version for default firmware builds across C3, S3 and C6. Check the board, transport, app version and Matter OTA header together before release.
+Build and verify eight ESP32 profiles, including combined Wi-Fi and Thread on C5 and C6. Expire delayed start requests, prioritize stops, and protect scheduled updates from unverified recovery uploads.
