@@ -1,10 +1,16 @@
 name: Direct GitHub OTA
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
+      test_health_timeout:
+        description: Also withhold health signals through the five-minute rollback deadline
+        type: boolean
+        default: false
       verify_release_draft:
         description: Verify the signed ESP32-C3 assets on the current Changesets release draft
         type: boolean
@@ -39,6 +45,22 @@ jobs:
               python test/check_recovery.py
             '
           git diff --exit-code -- dependencies.lock
+
+      - name: Boot C3 and verify recovery in esp-emu
+        timeout-minutes: 12
+        env:
+          TEST_HEALTH_TIMEOUT: ${{ inputs.test_health_timeout }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/esp-emu.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/espressif/esp-emulator/releases/download/v1.4.0/esp-emu-1.4.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "d08a3370075530d305dd60aa6ad032c818e7357fdfcc779c15768d688c76e66a  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 \
+            esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu
+          options=()
+          if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
+          python3 -u test/boot_rollback.py build-direct-ci --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   verify-release-draft:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft

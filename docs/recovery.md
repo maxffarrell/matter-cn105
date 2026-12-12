@@ -6,6 +6,29 @@ Use the [first hardware test](first-hardware-test.md) and
 App-only OTA leaves the bootloader and partition table in place. A build
 flag in the new app cannot establish that the installed bootloader rolls back.
 
+## Run the emulated checks
+
+Open [Direct GitHub OTA](https://github.com/maxffarrell/matter-cn105/actions/workflows/github-ota.yml),
+choose **Run workflow**, select the branch, and leave draft verification off.
+Enable **Also withhold health signals** to include the five-minute timeout.
+
+```sh
+gh workflow run github-ota.yml --ref "$(git branch --show-current)" -f test_health_timeout=true -f verify_release_draft=false
+```
+
+Every pull request to main and push to main runs two short C3 tests.
+The first resets a pending trial and checks the boot log, OTA sequence
+numbers, states and CRCs for rollback to the other slot. The second corrupts
+the fallback and checks that the app detects it and stays unconfirmed.
+The optional test waits for the firmware's own deadline to trigger rollback.
+
+The runner uses esp-emu 1.4.0, a throwaway verification key and a blank
+4 MiB flash populated with the CI bootloader, partition table and the same
+app in both slots. Slot offsets distinguish the two boots. No credentials,
+hardware dumps or private keys are needed. These tests start at trial boot.
+They do not transfer an update, provision a fabric, confirm a healthy
+installation, or prove physical recovery on a particular controller.
+
 ## Check the device
 
 1. Identify the board, flash size, UART wiring, installed version, enrolled
