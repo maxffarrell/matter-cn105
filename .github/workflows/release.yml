@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +44,7 @@ jobs:
           ctest --test-dir build-host --output-on-failure
 
   ota:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +72,7 @@ jobs:
           retention-days: 7
 
   profiles:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       boards: ${{ steps.matrix.outputs.boards }}
     steps:
@@ -87,7 +87,7 @@ jobs:
     needs: profiles
     env:
       PROFILE: ${{ matrix.profile }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -126,7 +126,7 @@ jobs:
   source-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release
     needs: [checks, ota, board-versions]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     concurrency:
