@@ -120,7 +120,11 @@ automatic firmware transport. The shared C3 release profile also enables manual 
    version and enrolled key. Both signed profiles must contain the same app.
    Run `scripts/verify-release.sh ASSETS TRUSTED_PUBLIC_PEM SOFTWARE_VERSION`
    locally with the numeric Matter version before uploading.
-4. After bench and hardware pilot verification, publish the verified draft
+4. Require successful **Direct GitHub OTA** draft verification. It checks
+   both signatures, boots the signed candidate with the latest stable
+   release in the other slot, forces a reset and tests a damaged fallback.
+   The main push already ran the five-minute timeout tests in parallel.
+   Reverify if any asset changes. After simulation passes, publish the verified draft
    as a regular release and mark it latest. Devices check GitHub's
    [latest-release asset URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
    A source-only release marked latest pauses automatic delivery until

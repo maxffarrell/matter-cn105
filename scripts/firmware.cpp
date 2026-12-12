@@ -12,20 +12,27 @@ Target check_build(const fs::path &build, View boot, uint32_t chip) {
                             read(build/"config/sdkconfig.h"));
 }
 
-void bench(const fs::path &build, const std::string &mode) {
+void bench(const fs::path &build, const std::string &mode, const char *candidate, const char *previous) {
     const auto parts = built_layout(build);
-    const auto app = read(build / "matter_cn105.bin");
+    const auto app = read(candidate ? fs::path(candidate) : build / "matter_cn105.bin");
+    const auto fallback = previous ? read(previous) : app;
     const auto boot = read(build / "bootloader/bootloader.bin");
     check_image(app);
     require(app.size() <= parts.capacity(), "App must fit both OTA slots");
     const auto target = check_build(build,boot,get(app,12,2));
+    if (previous) {
+        check_image(fallback);
+        require(get(fallback,12,2) == get(app,12,2) && fallback.size() <= parts.capacity() &&
+                fallback != app, "Expected a distinct, compatible previous image");
+    }
     Bytes flash(4 << 20,char(0xff));
     flash.replace(target.offset,boot.size(),boot);
     const auto table = read(build/"partition_table/partition-table.bin");
     require(table.size() <= 4096, "Invalid partition table length");
     flash.replace(0x8000,table.size(),table);
     for (unsigned i : {0,1}) {
-        flash.replace(parts.apps[i].offset,app.size(),app);
+        const auto &image = i == 0 ? app : fallback;
+        flash.replace(parts.apps[i].offset,image.size(),image);
         const Bytes sequence = le(3-i,4);
         const Bytes row = sequence + Bytes(20,0) + le(i ? 2 : 0,4) + le(sequence_crc(sequence),4);
         flash.replace(parts.metadata.offset + i*4096,32,row);
@@ -87,8 +94,8 @@ int main(int argc, char **argv) try {
         const auto flash = read(argv[2]);
         require(flash == read(argv[3]), "Flash reads differ");
         check_recovery(flash,read(argv[4]),read(argv[5]),read(argv[6]));
-    } else if (cmd == "trial" && argc == 4) {
-        bench(argv[2],argv[3]);
+    } else if (cmd == "trial" && (argc == 4 || argc == 6)) {
+        bench(argv[2],argv[3],argc == 6 ? argv[4] : nullptr,argc == 6 ? argv[5] : nullptr);
     } else if (cmd == "slots" && argc == 4) {
         require(sequences(read(argv[2]),number(argv[3]),2) == std::array<uint32_t,2>{3,2},
                 "Unexpected trial sequences");
