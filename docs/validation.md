@@ -105,8 +105,9 @@ Still to verify on hardware or with an external service:
 
 - CN105 command application, remote synchronization, reconnect, and long-duration stability across indoor units.
 - Matter commissioning and control coverage with Google Home, Alexa, and SmartThings.
-- C6 Thread attachment, border-router changes, mesh loss, and rejoin.
+- On a spare C6 running the combined image, check that Network Commissioning advertises Wi-Fi on endpoint 0 and Thread on endpoint 3. Verify the air conditioner and fan remain on endpoints 1 and 2.
+- Provision each network separately, then both together. Check discovery, control and persistence after a reboot. Disconnect each network in turn and test control on the remaining link, recovery after rejoin and Thread Border Router changes.
 - Model-specific power/energy scale, reset, rollover, compressor/runtime/outdoor-temperature support.
 - Matter OTA signature and target/version rejection, secure boot, flash encryption, and production credentials.
 
-Generated binaries are local development artifacts under `build-s3/`, `build-c6/`, and `build-c6-thread/`; rebuild from source before flashing if UART pins or target hardware differ.
+The separate C6 results above are historical. Follow the [current build instructions](setup.md#choose-a-board-and-network) for the combined image.

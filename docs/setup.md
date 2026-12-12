@@ -25,13 +25,16 @@
 | --- | --- | --- |
 | ESP32-C3 | Wi-Fi | `esp32c3-wifi` |
 | ESP32-S3 | Wi-Fi | `esp32s3-wifi` |
-| ESP32-C6 | Wi-Fi | `esp32c6-wifi` |
-| ESP32-C6 | Thread | `esp32c6-thread` |
+| ESP32-C6 | Wi-Fi + Thread | `esp32c6-dual` |
 
-The two C6 builds use different Matter commissioning drivers. Choose Wi-Fi
-for a wireless LAN or Thread for a mesh with a compatible Thread Border
-Router. These builds do not switch networks automatically. Keep each build
-in its own directory so Wi-Fi settings cannot carry over to Thread.
+The C6 uses one image for both networks. Wi-Fi is the primary Matter
+interface (endpoint 0). Thread uses the secondary interface (endpoint 3)
+and needs a Thread Border Router. The C6 joins as an end device.
+
+Use a controller that can provision the secondary network to set up both
+links. Some controllers may offer only Wi-Fi. Automatic failover between
+networks and Apple Home setup over Thread remain unverified. Use a fresh
+configuration when switching from either older C6 build.
 
 ### Check a development build
 
@@ -43,19 +46,20 @@ With ESP-IDF active, choose a profile from the table and run the following
 in Bash. This builds and checks the local development image without flashing.
 
 ```bash
-profile=esp32c6-thread
+profile=esp32c6-dual
 target="${profile%-*}"
 defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
-if [[ "$profile" == esp32c6-thread ]]; then
-  defaults="$defaults;sdkconfig.defaults.c6-thread"
-fi
 idf.py -B "build-$profile" -D SDKCONFIG="sdkconfig.$profile" \
   -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
 python scripts/ota-release.py --verify-board "$profile" --build-dir "build-$profile"
 ```
 
-These default builds use unsigned Matter OTA packages and a shared test
-product ID. Keep them on a matching isolated bench. For enrolled ESP32-C3
+The C6 build trims logs and omits the interactive shell to fit both OTA
+slots. The serial monitor still prints the manual setup code before pairing.
+
+These development builds use unsigned Matter OTA packages and a shared test
+product ID. Bootloader rollback is disabled by default. Use them only on a
+matching isolated bench. For enrolled ESP32-C3
 controllers see the [signed release instructions](releases.md#direct-github-ota).
 
 ## Give your device a name

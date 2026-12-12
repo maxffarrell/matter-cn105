@@ -54,8 +54,12 @@ void check_boot_health(const cn105::State &state) {
     static recovery::HealthWindow window;
     esp_netif_ip_info_t ip{};
     auto *wifi = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    const bool healthy = state.connected && state.power && state.mode && wifi && esp_netif_is_netif_up(wifi) &&
-        esp_netif_get_ip_info(wifi, &ip) == ESP_OK && ip.ip.addr &&
+    bool network_ready = wifi && esp_netif_is_netif_up(wifi) &&
+        esp_netif_get_ip_info(wifi, &ip) == ESP_OK && ip.ip.addr;
+#if CHIP_DEVICE_CONFIG_ENABLE_THREAD
+    network_ready = network_ready || chip::DeviceLayer::ConnectivityMgr().IsThreadAttached();
+#endif
+    const bool healthy = state.connected && state.power && state.mode && network_ready &&
         chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
     if (window.observe(esp_timer_get_time(), state.valid_frames, healthy)) recovery::confirm();
 }
@@ -175,7 +179,15 @@ void device_event(const ChipDeviceEvent *event, intptr_t) {
     if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
         event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started &&
         chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+#if CONFIG_THREAD_NETWORK_COMMISSIONING_DRIVER && CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER && !CHIP_PROGRESS_LOGGING
+        // The size-optimized C6 omits CHIP progress logs, including the setup code.
+        char buffer[chip::kManualSetupLongCodeCharLength + 2]; // Check digit and terminator.
+        chip::MutableCharSpan code(buffer);
+        if (GetManualPairingCode(code, chip::RendezvousInformationFlag::kBLE) == CHIP_NO_ERROR)
+            ESP_LOGW(kTag, "Manual pairing code: [%s]", code.data());
+#else
         PrintOnboardingCodes(chip::RendezvousInformationFlag::kBLE);
+#endif
     }
     if (event->Type == chip::DeviceLayer::DeviceEventType::kCommissioningComplete)
         ESP_LOGI(kTag, "Matter commissioning complete");
@@ -306,6 +318,17 @@ esp_err_t matter_init() {
     endpoint_t *fan = endpoint::fan::create(node, &fan_config, ENDPOINT_FLAG_NONE, nullptr);
     if (!fan || endpoint::set_parent_endpoint(fan, endpoint) != ESP_OK) return ESP_FAIL;
     fan_endpoint_id = endpoint::get_id(fan);
+
+#if CONFIG_WIFI_NETWORK_COMMISSIONING_DRIVER && CONFIG_THREAD_NETWORK_COMMISSIONING_DRIVER
+    // The SDK defaults both feature maps to Wi-Fi. Preserve the HVAC endpoint IDs.
+    static_assert(CONFIG_WIFI_NETWORK_ENDPOINT_ID == 0 && CONFIG_THREAD_NETWORK_ENDPOINT_ID == 3);
+    endpoint::secondary_network_interface::config_t thread_interface;
+    thread_interface.network_commissioning.feature_map =
+        chip::to_underlying(NetworkCommissioning::Feature::kThreadNetworkInterface);
+    auto *thread = endpoint::secondary_network_interface::create(node, &thread_interface, ENDPOINT_FLAG_NONE, nullptr);
+    if (!thread || endpoint::get_id(thread) != CONFIG_THREAD_NETWORK_ENDPOINT_ID ||
+        !cluster::get(thread, NetworkCommissioning::Id)) return ESP_FAIL;
+#endif
 
     cluster_t *custom = cluster::create(endpoint, kCustomClusterId, CLUSTER_FLAG_SERVER);
     if (!custom) return ESP_FAIL;

@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [esp32c3-wifi, esp32s3-wifi, esp32c6-wifi, esp32c6-thread]
+        profile: [esp32c3-wifi, esp32s3-wifi, esp32c6-dual]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,9 +86,6 @@ jobs:
             bash -euc '
               target="${PROFILE%-*}"
               defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
-              if [[ "$PROFILE" == esp32c6-thread ]]; then
-                defaults="$defaults;sdkconfig.defaults.c6-thread"
-              fi
               idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
               python scripts/ota-release.py --verify-board "$PROFILE" --build-dir build
             '

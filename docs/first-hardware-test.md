@@ -8,7 +8,7 @@ The first live test should establish electrical safety and read-only communicati
 2. Verify the configured UART pins against USB/JTAG, flash, boot straps, and board peripherals. On ESP32-C3, CN105 UART stays disabled until both GPIOs are configured. On ESP32-S3 and ESP32-C6 the defaults are RX 18 and TX 17.
 3. Flash the correct target image over USB while the adapter is disconnected from the indoor unit.
 4. Monitor serial output and confirm the board boots, prints a Matter commissioning code, and does not reset repeatedly.
-5. Commission over Wi-Fi or Thread while still disconnected. A Thread image requires a working Thread Border Router.
+5. Commission while still disconnected. For Thread on the C6, use a working Thread Border Router and a controller that can provision the [secondary interface](setup.md#choose-a-board-and-network).
 
 ## Read-only connection test
 
