@@ -108,6 +108,7 @@ jobs:
           test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           assets="$(mktemp -d)"
           printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
-          gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
-          scripts/pq-ota.sh --openssl "$OPENSSL_CLI" verify-github \
-            "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000
+          gh release download "$tag" --dir "$assets/files" --pattern "$profile.bin" \
+            --pattern "$profile.manifest" --pattern "$profile.webota" --pattern ota-public.pem \
+            --pattern SHA256SUMS --pattern third-party-notices.zip
+          scripts/verify-release.sh "$assets/files" "$assets/public.pem" "$software_version"

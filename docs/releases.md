@@ -111,12 +111,15 @@ automatic firmware transport. The shared C3 release profile also enables manual 
    Keep the release key offline. The packaging command checks the embedded
    trust anchor, both OTA slot sizes, and the absence of custom commissioning
    files, preset Wi-Fi credentials, and device-specific build labels.
-3. Upload the two signed assets to the Changesets release draft. Set the
+3. Upload the binary, manifest, signed web package, public key, third-party
+   notices and SHA256SUMS to the Changesets release draft. Set the
    authenticated public PEM in the `OTA_PUBLIC_KEY` variable of the
    `github-ota-release` GitHub environment. Run the **Direct GitHub OTA**
    workflow with **Verify the signed ESP32-C3 assets** enabled. It checks
    the draft and downloads the assets for verification using the Changesets
-   version, the supported profile, and the enrolled key.
+   version and enrolled key. Both signed profiles must contain the same app.
+   Run `scripts/verify-release.sh ASSETS TRUSTED_PUBLIC_PEM SOFTWARE_VERSION`
+   locally with the numeric Matter version before uploading.
 4. After bench and hardware pilot verification, publish the verified draft
    as a regular release and mark it latest. Devices check GitHub's
    [latest-release asset URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
