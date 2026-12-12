@@ -1,0 +1,63 @@
+name: Firmware cache cleanup
+
+on:
+  workflow_run:
+    workflows: ["Firmware release"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview without deleting caches
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+
+concurrency:
+  group: firmware-cache-cleanup
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # No checkout or execution of code from the triggering run.
+      - name: Retain the two newest caches and the most recently used per profile and cache type
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/caches"
+          plan="$RUNNER_TEMP/cleanup.json"
+          gh api --paginate "$api?ref=refs/heads/main&per_page=100" | jq -s '
+            [.[].actions_caches[]
+             | select(.ref == "refs/heads/main")
+             | select(.key | test("^(idf|ci-image)-X64-esp32[a-z0-9-]+/[a-f0-9]{64}$"))]
+            | unique_by(.id)
+            | group_by(.key | split("/")[0])
+            | map(
+                (max_by([.last_accessed_at, .created_at, .id]).id) as $warm
+                | sort_by(.created_at, .id) | reverse | .[2:]
+                | map(select(.id != $warm))
+              )
+            | add // []
+          ' > "$plan"
+
+          jq -r '"Selected \(length) old caches, totaling \(map(.size_in_bytes) | add // 0) bytes.",
+                 (.[] | "- \(.id) \(.key)")' "$plan" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "Preview only. No caches deleted." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -r '.[].id' "$plan" | while read -r id; do
+            gh api --silent --method DELETE "$api/$id"
+          done
+          echo "Cleanup complete." >> "$GITHUB_STEP_SUMMARY"
