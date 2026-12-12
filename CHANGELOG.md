@@ -1,5 +1,13 @@
 # Matter CN105 changelog
 
+## 0.2.2
+
+### Patch Changes
+
+- Cancel stale power-on requests and give a pending stop priority over grouped writes. Mode changes while running no longer resend power-on.
+- Verify signed recovery manifests before reserving the update slot.
+- Check eight development profiles in parallel and test ESP32-C3 bootloader rollback in the emulator.
+
 ## 0.2.1
 
 ### Patch Changes
