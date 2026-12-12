@@ -55,10 +55,24 @@ ML-DSA-87 signature over the profile, vendor and product IDs, software
 version, image size, and SHA-512 digest. It verifies the downloaded image in the
 inactive slot before selecting it for boot. Apple Home commissioning and
 controls are still provided by Matter. This profile uses GitHub as its sole
-firmware transport.
+automatic firmware transport. The shared C3 release profile also enables manual signed web uploads.
 
 1. Build from the Changesets release commit using ESP-IDF 6.0.2, the intended
-   Wi-Fi and UART configuration, and `sdkconfig.defaults.github-ota` last.
+   Wi-Fi and UART configuration, and the following defaults in order for the published hardware profile.
+
+   ```sh
+   idf.py -B build-release -D IDF_TARGET=esp32c3 -D SDKCONFIG=sdkconfig.release \
+     -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery' \
+     -D PROJECT_VER="$(python scripts/ota-release.py --print-version)" \
+     -D PROJECT_VER_NUMBER="$(python scripts/ota-release.py --print-software-version)" \
+     -D MATTER_CN105_MANUFACTURER=Mitsubishi -D 'MATTER_CN105_MODEL=CN105 Controller' \
+     -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/path/to/verified-public.bin \
+     -D MATTER_CN105_GITHUB_OTA_REPO=maxffarrell/matter-cn105 \
+     -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
+   ```
+
+   The published profile uses GPIO 20 for RX and GPIO 21 for TX. Verify the
+   wiring and the key fingerprint against your enrollment records.
    Pass `MATTER_CN105_GITHUB_OTA_REPO` as the public `owner/repo`, set
    `MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105`, and set
    `MATTER_CN105_OTA_PQ_PUBLIC_KEY` to the raw ML-DSA-87 public key.

@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- Publish a signed Wi-Fi update and a signed web recovery package for ESP32-C3. Report fan speed through the Matter Fan Control cluster's local API.
+
 - 0913c3b: Verify the recovery image before signed updates on rollback-enabled controllers. Preserve pairing storage on startup errors and require sustained CN105 and network health before confirming a trial boot.
 
 ## 0.2.0

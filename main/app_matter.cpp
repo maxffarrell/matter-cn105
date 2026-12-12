@@ -3,6 +3,7 @@
 #include "cn105_uart.hpp"
 #include "device_name.hpp"
 
+#include <app/clusters/fan-control-server/CodegenIntegration.h>
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
 #include <esp_log.h>
@@ -236,7 +237,8 @@ void publish_work(intptr_t context) {
             case Fan::Auto: break;
             }
         }
-        update_attribute(FanControl::Id, FanControl::Attributes::PercentCurrent::Id, esp_matter_uint8(percent));
+        // PercentCurrent is read-only over Matter. Publish through the cluster's local setter.
+        if (auto *fan = FanControl::FindClusterOnEndpoint(fan_endpoint_id)) fan->SetPercentCurrent(percent);
         const nullable<uint8_t> setting = fan_mode == 5 ? nullable<uint8_t>() : nullable<uint8_t>(percent);
         update_attribute(FanControl::Id, FanControl::Attributes::PercentSetting::Id,
                          esp_matter_nullable_uint8(setting));

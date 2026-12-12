@@ -1,5 +1,16 @@
 # Validation status
 
+## Public ESP32-C3 Wi-Fi release 0.2.1
+
+The generic GitHub and web recovery image is 1,786,416 bytes. In esp-emu,
+it started pending with the previously published 0.1.9 image in the other
+slot, verified the fallback, confirmed after simulated CN105 reports,
+and retained both VALID entries through a reset. The final run used
+the Fan Control cluster's local PercentCurrent setter and showed no
+unsupported attribute writes. The emulator had no live Home controller.
+The signed manifests passed the firmware verifier on the host, including
+negative tests. Physical failover and a live GitHub update remain unverified.
+
 ## Signed C3 recovery candidate, December 11, 2026
 
 ESP-IDF 6.0.2 and ESP-Matter 1.6.1 built the Matter plus web candidate
