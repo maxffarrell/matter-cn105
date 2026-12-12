@@ -45,7 +45,7 @@ void verify_board(const fs::path &build, uint32_t chip, uint32_t pid, uint32_t v
             "Unexpected chip or application version");
     const auto capacity = built_layout(build).capacity();
     // The standalone UART-less transfer fixture has a separate test PID.
-    if (pid == 0x8000) check_build(build,read(build/"bootloader/bootloader.bin"),chip);
+    if (pid != 0x8001) check_build(build,read(build/"bootloader/bootloader.bin"),chip);
     require(app.size() <= capacity, "App must fit both OTA slots");
     const Bytes ota = read(build/"matter_cn105.ota");
     require(ota == matter_image(app,0xfff1,pid,version,label), "Matter OTA identity, version or payload mismatch");

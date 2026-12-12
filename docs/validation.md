@@ -1,5 +1,20 @@
 # Validation status
 
+## Board rollback checks, December 12, 2026
+
+The [eight-board run](https://github.com/maxffarrell/matter-cn105/actions/runs/49006826184)
+at `41e1bc5` used ESP-IDF 6.1.1. All eight builds passed the image,
+partition and rollback configuration checks. The two smallest margins were
+20,288 bytes per slot on C6 and 28,512 on C5.
+
+In esp-emu 1.5.0, ESP32, C3, C5, C6, H2 and S3 each booted the valid
+slot after a reset and after five minutes without health signals. With a
+corrupted fallback, each trial remained unconfirmed. The separate
+[direct C3 run](https://github.com/maxffarrell/matter-cn105/actions/runs/49006828219)
+passed all three tests as well. Trials used synthetic flash with the same
+app in both slots. Physical rollback and an end-to-end transfer remain
+unverified. C2 and C61 require hardware tests before distribution.
+
 ## Public ESP32-C3 Wi-Fi release 0.2.1
 
 The generic GitHub and web recovery image is 1,786,416 bytes. In esp-emu,
