@@ -1,0 +1,35 @@
+name: Build ESP-IDF firmware
+description: Run an isolated firmware build with a per-profile compiler cache
+inputs:
+  profile:
+    description: Board and configuration name
+    required: true
+  command:
+    description: Build commands to run in the SDK container
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/idf-ccache
+        key: idf-${{ runner.arch }}-${{ inputs.profile }}-${{ hashFiles('.github/actions/idf-build/action.yml', 'dependencies.lock', 'sdkconfig.defaults*', '**/CMakeLists.txt', 'main/*.cmake') }}
+    - shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        BUILD_COMMAND: ${{ inputs.command }}
+      run: |
+        mkdir -p build "$RUNNER_TEMP/idf-ccache"
+        docker run --rm --volume "$PWD:/project" --workdir /project \
+          --volume "$RUNNER_TEMP/idf-ccache:/ccache" \
+          -e PROFILE -e BUILD_COMMAND -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/ccache \
+          -e CCACHE_MAXSIZE=400M -e CCACHE_UMASK=0022 -e CCACHE_COMPILERCHECK=content \
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
+          espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 \
+          bash -euc 'ccache -z; trap "ccache -s" EXIT; bash -euc "$BUILD_COMMAND"'
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: ${{ runner.temp }}/idf-ccache
+        key: ${{ steps.cache.outputs.cache-primary-key }}

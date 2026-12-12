@@ -19,30 +19,34 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Compile the ESP32-C3 direct OTA profile
+        uses: ./.github/actions/idf-build
+        with:
+          profile: esp32c3-wifi-direct
+          command: |
+            head -c 2592 /dev/urandom > /tmp/build-test-public.bin
+            idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
+              -D SDKCONFIG=/tmp/sdkconfig \
+              "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery" \
+              -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
+              -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
+              -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
+            grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
+            grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
+            test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
+      - name: Check dependency lock
         run: |
-          docker run --rm --volume "$PWD:/project" --workdir /project \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
-            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
-            bash -euc '
-              head -c 2592 /dev/urandom > /tmp/build-test-public.bin
-              idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
-                -D SDKCONFIG=/tmp/sdkconfig \
-                "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery" \
-                -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
-                -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
-                -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
-              grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
-              grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
-              test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
-            '
           git diff --exit-code -- dependencies.lock
 
       - name: Boot C3 and verify recovery in esp-emu
@@ -53,10 +57,10 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/esp-emu.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \
-            https://github.com/espressif/esp-emulator/releases/download/v1.4.0/esp-emu-1.4.0-x86_64-unknown-linux-gnu.tar.gz
-          echo "d08a3370075530d305dd60aa6ad032c818e7357fdfcc779c15768d688c76e66a  $archive" | sha256sum --check
+            https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  $archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 \
-            esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu
+            esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu
           options=()
           if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
           test/boot-rollback.sh build-direct-ci --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,6 @@
 # Set up an ESP32-C3 over Wi-Fi
 
-1. Install [ESP-IDF 6.0.2](https://github.com/espressif/esp-idf/tree/v6.0.2) and its ESP32-C3 tools. The project fetches the locked ESP-Matter 1.6.1 dependencies during the build.
+1. Install [ESP-IDF 6.1.1](https://github.com/espressif/esp-idf/tree/v6.1.1) and its ESP32-C3 tools. The project fetches the locked ESP-Matter 1.6.1 dependencies during the build.
 2. From the repository root, activate ESP-IDF and configure the board:
 
    ```sh

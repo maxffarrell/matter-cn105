@@ -105,10 +105,10 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.0.2
+    version: 6.1.1
 direct_dependencies:
 - espressif/esp_matter
 - idf
-manifest_hash: 91838037111896e80aa3bfbb59a002c4932cb3635a2f02f25284b0567751a64d
+manifest_hash: 12693527b4e45252a2590c6c82818b4e5931f0b395c05f37d63b3673cae30bae
 target: esp32c3
 version: 3.0.0

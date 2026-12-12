@@ -22,7 +22,7 @@ numbers, states and CRCs for rollback to the other slot. The second corrupts
 the fallback and checks that the app detects it and stays unconfirmed.
 The optional test waits for the firmware's own deadline to trigger rollback.
 
-The runner uses esp-emu 1.4.0, a throwaway verification key and a blank
+The runner uses esp-emu 1.5.0, a throwaway verification key and a blank
 4 MiB flash populated with the CI bootloader, partition table and the same
 app in both slots. Slot offsets distinguish the two boots. No credentials,
 hardware dumps or private keys are needed. These tests start at trial boot.
@@ -36,7 +36,7 @@ installation, or prove physical recovery on a particular controller.
    the device's Wi-Fi, fabric and factory partitions.
 2. With the board isolated from the indoor unit, obtain two independent full
    USB flash backups. Protect them like credentials. For an unencrypted 4 MiB
-   C3 with its table at 0x8000, activate ESP-IDF 6.0.2 and run the offline check
+   C3 with its table at 0x8000, activate ESP-IDF 6.1.1 and run the offline check
    with trusted reference binaries from the device's deployment records.
 
    ```sh

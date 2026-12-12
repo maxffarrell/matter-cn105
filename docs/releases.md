@@ -23,7 +23,7 @@ prerelease suffixes. Use GitHub's prerelease flag to label source previews.
 
 ## Verify a bench OTA
 
-Run `scripts/ota-release.sh` in the activated ESP-IDF 6.0.2 environment,
+Run `scripts/ota-release.sh` in the activated ESP-IDF 6.1.1 environment,
 or dispatch **Firmware release** on `main`. The isolated C3 package is retained on manual private-repository runs.
 The separate board matrix publishes unsigned development artifacts for seven days. The manifest includes the
 SHA-256 digest of the full `.ota` file in hex and Base64.
@@ -63,7 +63,7 @@ inactive slot before selecting it for boot. Apple Home commissioning and
 controls are still provided by Matter. This profile uses GitHub as its sole
 automatic firmware transport. The shared C3 release profile also enables manual signed web uploads.
 
-1. Build from the Changesets release commit using ESP-IDF 6.0.2, the intended
+1. Build from the Changesets release commit using ESP-IDF 6.1.1, the intended
    Wi-Fi and UART configuration, and the following defaults in order for the published hardware profile.
 
    ```sh

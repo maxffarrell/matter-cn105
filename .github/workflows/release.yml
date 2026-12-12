@@ -15,9 +15,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,20 +48,20 @@ jobs:
           ctest --test-dir build-host --output-on-failure
 
   ota:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build and verify ESP32-C3 bench OTA package
-        run: |
-          mkdir build
-          docker run --rm \
-            --volume "$PWD:/project" --workdir /project \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
-            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
+        uses: ./.github/actions/idf-build
+        with:
+          profile: esp32c3-wifi-bench
+          command: |
             idf.py -B build -D IDF_TARGET=esp32c3 -D SDKCONFIG=/tmp/sdkconfig \
-              -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.ota-bench' build
+              -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.ota-bench" build
+      - name: Check bench package and dependency lock
+        run: |
           scripts/ota-release.sh --package-board esp32c3-wifi-bench --build-dir build
           git diff --exit-code -- dependencies.lock
       - name: Retain the bench package for private testing
@@ -72,7 +76,7 @@ jobs:
           retention-days: 7
 
   profiles:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       boards: ${{ steps.matrix.outputs.boards }}
     steps:
@@ -87,7 +91,7 @@ jobs:
     needs: profiles
     env:
       PROFILE: ${{ matrix.profile }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -97,16 +101,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify default firmware and Matter versions
+        uses: ./.github/actions/idf-build
+        with:
+          profile: ${{ matrix.profile }}
+          command: |
+            target="${PROFILE%-*}"
+            defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
+            idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build
+      - name: Package and check board firmware
         run: |
-          mkdir build
-          docker run --rm --volume "$PWD:/project" --workdir /project \
-            -e PROFILE -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
-            espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
-            bash -euc '
-              target="${PROFILE%-*}"
-              defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
-              idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build
-            '
           scripts/ota-release.sh --package-board "$PROFILE" --build-dir build >build/verification.json
           mkdir artifacts
           cp build/verification.json "artifacts/$PROFILE.json"
@@ -126,7 +129,7 @@ jobs:
   source-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release
     needs: [checks, ota, board-versions]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:

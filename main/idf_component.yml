@@ -1,4 +1,4 @@
 dependencies:
   espressif/esp_matter:
     version: "==1.6.1"
-  idf: "==6.0.2"
+  idf: "==6.1.1"
