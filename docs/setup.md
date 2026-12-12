@@ -85,10 +85,14 @@ GitHub release draft** unchecked. Pull requests targeting main and pushes
 to main also start the checks.
 
 The eight board profiles run in parallel on standard `ubuntu-latest` runners.
-Each profile has a separate 400 MB compiler cache. Changes to the SDK,
-dependency lock, build configuration or defaults start a new cache.
-Every run still links and checks newly built images. The build log shows
-ccache hits and misses. A newer commit cancels stale builds on the same PR or on main.
+Each profile has a separate 400 MB compiler cache. Its key includes the
+SDK, build command, dependency lock, CMake files and the defaults used by
+that profile. A C6 configuration change leaves other boards' keys alone.
+When a key changes, the runner restores the last cache for that profile
+and ccache checks which objects it can reuse. Only main saves caches.
+Every run still links and checks newly built images. Check the build log
+for the restored key and ccache hits. A new toolchain or an evicted cache
+can still require a full rebuild. A newer commit cancels stale builds on the same PR or on main.
 Manual runs stay independent.
 
 The host tests run once. See [rollback coverage](recovery.md) for emulator
