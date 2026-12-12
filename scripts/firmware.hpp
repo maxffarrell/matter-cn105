@@ -89,6 +89,35 @@ inline void check_image(View image) {
             "Invalid ESP application or appended SHA-256");
 }
 
+struct Target { const char *name; uint32_t offset; };
+inline Target check_bootloader(View boot, uint32_t chip, View boot_config, View app_config) {
+    static const std::map<uint32_t, Target> targets{
+        {0, {"esp32", 0x1000}}, {5, {"esp32c3", 0}}, {9, {"esp32s3", 0}},
+        {12, {"esp32c2", 0}}, {13, {"esp32c6", 0}}, {16, {"esp32h2", 0}},
+        {20, {"esp32c61", 0}}, {23, {"esp32c5", 0x2000}}
+    };
+    require(targets.count(chip), "Unsupported recovery target");
+    const auto target = targets.at(chip);
+    check_image(boot);
+    require(get(boot,12,2) == chip && boot.size() <= 0x8000 - target.offset,
+            "Wrong bootloader chip or bootloader overlaps partition table");
+    std::ostringstream offset;
+    offset << "0x" << std::hex << target.offset;
+    auto check_config = [&](View config, const char *path) {
+        auto expect = [&](Bytes key, Bytes value) {
+            require(config.find("#define CONFIG_" + key + " " + value + "\n") != Bytes::npos,
+                    Bytes(path) + ": unexpected " + key);
+        };
+        expect("IDF_TARGET", Bytes("\"") + target.name + "\"");
+        expect("BOOTLOADER_OFFSET_IN_FLASH", offset.str());
+        expect("PARTITION_TABLE_OFFSET", "0x8000");
+        expect("BOOTLOADER_APP_ROLLBACK_ENABLE", "1");
+    };
+    check_config(boot_config, "bootloader");
+    check_config(app_config, "application");
+    return target;
+}
+
 struct Slot { uint32_t offset = 0, size = 0; };
 struct Layout {
     std::array<Slot, 2> apps{};

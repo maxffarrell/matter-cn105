@@ -2,12 +2,44 @@
 
 using namespace fw;
 
-Bytes reference(char marker) {
-    Bytes image(512,0);
+Bytes reference(char marker, unsigned chip = 0, size_t size = 512) {
+    Bytes image(size,0);
     image[0] = char(0xe9);
+    image.replace(12,2,le(chip,2));
     image[23] = 1;
     image[100] = marker;
     return image + digest(image);
+}
+
+void check_board_configs() {
+    struct Board { unsigned chip; const char *name; const char *offset; };
+    const Board boards[] = {
+        {0,"esp32","0x1000"}, {12,"esp32c2","0x0"}, {5,"esp32c3","0x0"},
+        {23,"esp32c5","0x2000"}, {13,"esp32c6","0x0"}, {20,"esp32c61","0x0"},
+        {16,"esp32h2","0x0"}, {9,"esp32s3","0x0"}
+    };
+    for (auto board : boards) {
+        const Bytes config = Bytes("#define CONFIG_IDF_TARGET \"") + board.name + "\"\n" +
+            "#define CONFIG_BOOTLOADER_OFFSET_IN_FLASH " + board.offset + "\n" +
+            "#define CONFIG_PARTITION_TABLE_OFFSET 0x8000\n";
+        const auto enabled = config + "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1\n";
+        const auto boot = reference(0,board.chip);
+        const auto target = check_bootloader(boot,board.chip,enabled,enabled);
+        require(target.offset == number(board.offset), "Wrong synthetic boot address");
+        auto reject = [&](View image, View loader, View app) {
+            try {
+                check_bootloader(image,board.chip,loader,app);
+                throw std::logic_error("Accepted invalid rollback configuration");
+            } catch (const std::runtime_error &) {}
+        };
+        reject(boot,config,enabled);
+        reject(boot,enabled,config);
+        reject(reference(0,board.chip ^ 1),enabled,enabled);
+        reject(reference(0,board.chip,0x8000-target.offset),enabled,enabled);
+        auto wrong = enabled;
+        wrong.replace(wrong.find(board.offset),strlen(board.offset),"0x3000");
+        reject(boot,wrong,enabled);
+    }
 }
 
 Bytes partition(char type, char subtype, unsigned offset, unsigned size, Bytes label) {
@@ -21,6 +53,7 @@ void record(Bytes &flash, size_t offset, uint32_t seq) {
 }
 
 int main() try {
+    check_board_configs();
     const auto boot = reference(0), first = reference(1), second = reference(2);
     Bytes flash(4 << 20,char(0xff));
     Bytes table = partition(1,0,0x15000,8192,"otadata") + partition(0,16,0x20000,0x1e0000,"ota_0")

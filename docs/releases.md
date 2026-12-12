@@ -13,7 +13,8 @@ Wait for **Firmware release** and **Direct GitHub OTA** to pass on the
 push to `main`. Draft creation and signed draft verification check both
 results for that exact commit. A missing, failed or unfinished run blocks
 the draft step. For an untagged version the push checks include the full
-C3 health timeout and rollback simulation. Rerun failed push checks if needed.
+health timeout and [rollback simulation](recovery.md) on every emulated
+profile. Rerun failed push checks if needed.
 
 With those checks complete, create the draft, sign offline and upload the assets as described below, and run verification separately.
 
@@ -24,7 +25,7 @@ gh workflow run github-ota.yml --ref main -f verify_release_draft=true
 ```
 
 Leave the draft options off to rebuild and test. Selecting the five-minute
-timeout test also runs the C3 build and rollback simulation.
+timeout test runs the full simulation on the selected workflow's emulated profiles.
 
 ## Cut a source release
 

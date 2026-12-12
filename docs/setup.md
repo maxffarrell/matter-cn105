@@ -69,8 +69,12 @@ The C5 and C6 builds trim logs and omit the interactive shell to fit both OTA
 slots. The serial monitor still prints the manual setup code before pairing.
 
 These development builds use unsigned Matter OTA packages and a shared test
-product ID. Bootloader rollback is disabled by default. Use them only on a
-matching isolated bench. For enrolled ESP32-C3
+product ID. All eight profiles enable bootloader rollback. Use a fresh
+sdkconfig when migrating. App-only OTA cannot change the installed bootloader.
+A trial needs a Matter fabric, a working network and live CN105 reports to
+confirm. A UART-disabled bench profile will roll back after five minutes
+when a verified fallback is available. Use only on a matching isolated bench.
+For enrolled ESP32-C3
 controllers see the [signed release instructions](releases.md#direct-github-ota).
 
 ### Run all profiles in GitHub Actions
@@ -87,7 +91,8 @@ Every run still links and checks newly built images. The build log shows
 ccache hits and misses. A newer commit cancels stale builds on the same PR or on main.
 Manual runs stay independent.
 
-The host tests run once. Each board job builds an app and Matter OTA,
+The host tests run once. See [rollback coverage](recovery.md) for emulator
+support and the five-minute timeout option. Each board job builds an app and Matter OTA,
 checks the version and payload against the app, checks both slots and
 reports the remaining space. Download the matching `bench-<profile>`
 artifact within seven days. It contains the app, OTA, verification JSON
