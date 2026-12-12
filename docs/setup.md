@@ -84,7 +84,8 @@ The eight board profiles run in parallel on standard `ubuntu-latest` runners.
 Each profile has a separate 400 MB compiler cache. Changes to the SDK,
 dependency lock, build configuration or defaults start a new cache.
 Every run still links and checks newly built images. The build log shows
-ccache hits and misses. A newer commit cancels stale runs for the same PR.
+ccache hits and misses. A newer commit cancels stale builds on the same PR or on main.
+Manual runs stay independent.
 
 The host tests run once. Each board job builds an app and Matter OTA,
 checks the version and payload against the app, checks both slots and

@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   build:
@@ -31,6 +31,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Smoke-test ML-DSA-87 with an ephemeral key
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          openssl="$(scripts/ci-openssl.sh)"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          "$openssl" genpkey -algorithm ML-DSA-87 -out "$tmp/test.pem"
+          "$openssl" pkey -in "$tmp/test.pem" -pubout -out "$tmp/public.pem"
+          "$openssl" pkeyutl -sign -rawin -inkey "$tmp/test.pem" -in package.json -out "$tmp/signature"
+          "$openssl" pkeyutl -verify -rawin -pubin -inkey "$tmp/public.pem" -in package.json -sigfile "$tmp/signature"
       - name: Compile the ESP32-C3 direct OTA profile
         uses: ./.github/actions/idf-build
         with:
@@ -72,7 +82,7 @@ jobs:
     permissions:
       actions: read
       contents: write
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     environment: github-ota-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +107,6 @@ jobs:
           assets="$(mktemp -d)"
           printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
           gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
-          openssl="$(brew --prefix openssl@3)/bin/openssl"
+          openssl="$(scripts/ci-openssl.sh)"
           scripts/pq-ota.sh --openssl "$openssl" verify-github \
             "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000
