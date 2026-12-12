@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   checks:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.draft_source_release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +41,7 @@ jobs:
           }
           JS
           npm ci --ignore-scripts
+          test/check-release-runs.sh
           scripts/ota-release.sh --print-version
       - name: Test CN105 protocol and session
         run: |
@@ -48,6 +50,7 @@ jobs:
           ctest --test-dir build-host --output-on-failure
 
   ota:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.draft_source_release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,6 +79,7 @@ jobs:
           retention-days: 7
 
   profiles:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.draft_source_release
     runs-on: ubuntu-latest
     outputs:
       boards: ${{ steps.matrix.outputs.boards }}
@@ -128,9 +132,9 @@ jobs:
 
   source-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_source_release
-    needs: [checks, ota, board-versions]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     concurrency:
       group: draft-source-release
@@ -139,13 +143,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require successful firmware and rollback checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-release-runs.sh
       - name: Create source-only prerelease draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(scripts/ota-release.sh --print-version)"
           tag="v$version"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           existing_tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
           existing_releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
           if grep -Fxq "refs/tags/$tag" <<< "$existing_tags" || grep -Fxq "$tag" <<< "$existing_releases"; then

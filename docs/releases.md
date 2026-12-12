@@ -7,6 +7,24 @@ On macOS install Homebrew openssl@3 and jq. On Ubuntu use g++, libssl-dev
 and jq. Signing and signature verification require OpenSSL 3.5 or newer.
 The scripts compile the native helper in `build-tools` on first use.
 
+## Reuse the checks on main
+
+Wait for **Firmware release** and **Direct GitHub OTA** to pass on the
+push to `main`. Draft creation and signed draft verification check both
+results for that exact commit. A missing, failed or unfinished run blocks
+the draft step. Rerun the original push checks if needed.
+
+With those checks complete, create the draft, sign offline and upload the assets as described below, and run verification separately.
+
+```sh
+gh workflow run release.yml --ref main -f draft_source_release=true
+# After the draft exists and both assets are uploaded
+gh workflow run github-ota.yml --ref main -f verify_release_draft=true
+```
+
+Leave the draft options off to rebuild and test. Selecting the five-minute
+timeout test also runs the C3 build and rollback simulation.
+
 ## Cut a source release
 
 1. Use Node 24 and run `npm ci`. Add a changeset with `npm run changeset` for each change intended for release.

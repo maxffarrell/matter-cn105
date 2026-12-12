@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.verify_release_draft || inputs.test_health_timeout
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +70,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft
     # GitHub restricts draft releases to callers with push access.
     permissions:
+      actions: read
       contents: write
     runs-on: macos-15
     environment: github-ota-release
@@ -76,6 +78,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require successful firmware and rollback checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-release-runs.sh
       - name: Verify release assets against the enrolled public signing key
         env:
           GH_TOKEN: ${{ github.token }}
