@@ -1,4 +1,5 @@
 #include "app_matter.hpp"
+#include "ota_recovery.hpp"
 #include "cn105_uart.hpp"
 #include "device_name.hpp"
 #ifdef CN105_GITHUB_OTA
@@ -30,11 +31,11 @@ static_assert(!c3_flash_pin(kRxPin) && !c3_flash_pin(kTxPin), "ESP32-C3 GPIO12â€
 }
 
 extern "C" void app_main() {
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    app::recovery::start();
+#endif
+    // Preserve Wi-Fi and Matter fabrics for the previous app on initialization failure.
     esp_err_t error = nvs_flash_init();
-    if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        error = nvs_flash_init();
-    }
     ESP_ERROR_CHECK(error);
     app::device_name_init();
     ESP_ERROR_CHECK(app::matter_init());

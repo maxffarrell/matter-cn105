@@ -35,6 +35,8 @@ For ESP32-S3 or ESP32-C6 over Wi-Fi, use the corresponding target (`esp32s3` or 
 
 ## Firmware updates
 
+For installed controllers, follow the [signed OTA and rollback checks](docs/recovery.md) before selecting an image.
+
 Once commissioned, the device can receive a versioned `.ota` package from a Matter OTA Provider. For packaging, local provider testing and Apple's TestNet requirements, see [Apple Home and Matter OTA testing](docs/apple-home-testing.md).
 
 If migrating an installed ESPHome unit, verify its board, actual UART wiring, OTA slot capacity and recovery path before writing. An application-only upload keeps the device's installed bootloader and partition table. It uses the raw ESP32 app image (`matter_cn105.bin`).

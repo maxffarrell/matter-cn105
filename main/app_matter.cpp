@@ -8,13 +8,13 @@
 #include <esp_log.h>
 #include <esp_matter_console.h>
 #if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-#include <esp_ota_ops.h>
+#include "ota_recovery.hpp"
+#include "ota_health.hpp"
+#include <esp_timer.h>
+#include <esp_netif.h>
 #endif
 #include <platform/CHIPDeviceLayer.h>
 #include <setup_payload/OnboardingCodesUtil.h>
-#if CONFIG_CN105_SIGNED_WEB_OTA && !defined(CN105_GITHUB_OTA)
-#include <system/SystemLayer.h>
-#endif
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
 #include <platform/ESP32/OpenthreadLauncher.h>
 #endif
@@ -47,21 +47,16 @@ uint16_t fan_endpoint_id = 0;
 std::atomic<bool> publishing{false};
 
 #if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-bool pending_boot_confirmation = false;
-bool boot_has_ip = false;
-bool boot_has_cn105 = false;
-
-void confirm_boot_if_ready() {
-    if (!pending_boot_confirmation || !boot_has_ip || !boot_has_cn105 ||
-        chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) return;
-
-    const auto error = esp_ota_mark_app_valid_cancel_rollback();
-    pending_boot_confirmation = false;
-    if (error == ESP_OK) {
-        ESP_LOGI(kTag, "OTA boot verified after network and CN105 came online");
-    } else {
-        ESP_LOGE(kTag, "Could not confirm the OTA boot: %s", esp_err_to_name(error));
-    }
+// Sample current network and protocol health on fresh CN105 reports.
+void check_boot_health(const cn105::State &state) {
+    if (!recovery::pending()) return;
+    static recovery::HealthWindow window;
+    esp_netif_ip_info_t ip{};
+    auto *wifi = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    const bool healthy = state.connected && state.power && state.mode && wifi && esp_netif_is_netif_up(wifi) &&
+        esp_netif_get_ip_info(wifi, &ip) == ESP_OK && ip.ip.addr &&
+        chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
+    if (window.observe(esp_timer_get_time(), state.valid_frames, healthy)) recovery::confirm();
 }
 #endif
 
@@ -176,16 +171,6 @@ void device_event(const ChipDeviceEvent *event, intptr_t) {
     if (event->Type == chip::DeviceLayer::DeviceEventType::kDnssdInitialized) {
         device_name_advertise();
     }
-#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-    using chip::DeviceLayer::InterfaceIpChangeType;
-    if (event->Type == chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged &&
-        (event->InterfaceIpAddressChanged.Type == InterfaceIpChangeType::kIpV4_Assigned ||
-         event->InterfaceIpAddressChanged.Type == InterfaceIpChangeType::kIpV6_Assigned)) {
-        boot_has_ip = true;
-        confirm_boot_if_ready();
-    }
-    if (event->Type == chip::DeviceLayer::DeviceEventType::kCommissioningComplete) confirm_boot_if_ready();
-#endif
     if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
         event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started &&
         chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
@@ -286,8 +271,7 @@ void publish_work(intptr_t context) {
         update_attribute(kCustomClusterId, kErrorAttr, esp_matter_nullable_uint16(*state->error_code));
     publishing = false;
 #if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-    boot_has_cn105 = state->connected;
-    confirm_boot_if_ready();
+    check_boot_health(*state);
 #endif
 }
 }  // namespace
@@ -345,12 +329,6 @@ esp_err_t matter_init() {
     };
     set_openthread_platform_config(&thread_config);
 #endif
-#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-    esp_ota_img_states_t running_state;
-    pending_boot_confirmation =
-        esp_ota_get_state_partition(esp_ota_get_running_partition(), &running_state) == ESP_OK &&
-        running_state == ESP_OTA_IMG_PENDING_VERIFY;
-#endif
     const esp_err_t error = esp_matter::start(device_event);
     if (error == ESP_OK) {
         const auto label_result = chip::DeviceLayer::PlatformMgr().ScheduleWork([](intptr_t) {
@@ -360,21 +338,6 @@ esp_err_t matter_init() {
             const auto result = attribute::update(0, BasicInformation::Id, BasicInformation::Attributes::NodeLabel::Id,
                                                   &value);
             if (result != ESP_OK) ESP_LOGW(kTag, "Could not synchronize the Matter node label: %s", esp_err_to_name(result));
-#if CONFIG_CN105_SIGNED_WEB_OTA && !defined(CN105_GITHUB_OTA)
-            if (pending_boot_confirmation) {
-                const auto timer = chip::DeviceLayer::SystemLayer().StartTimer(
-                    chip::System::Clock::Seconds16(300),
-                    [](chip::System::Layer *, void *) {
-                        esp_ota_img_states_t state{};
-                        if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
-                            state != ESP_OTA_IMG_PENDING_VERIFY || !esp_ota_check_rollback_is_possible()) return;
-                        ESP_LOGE(kTag, "Updated firmware did not confirm boot health. Rolling back.");
-                        const auto error = esp_ota_mark_app_invalid_rollback_and_reboot();
-                        ESP_LOGE(kTag, "Could not roll back the app: %s", esp_err_to_name(error));
-                    }, nullptr);
-                if (timer != CHIP_NO_ERROR) ESP_LOGE(kTag, "Could not schedule the OTA rollback timer");
-            }
-#endif
         });
         if (label_result != CHIP_NO_ERROR) ESP_LOGW(kTag, "Could not schedule Matter node label synchronization");
     }

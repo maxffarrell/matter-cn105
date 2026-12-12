@@ -1,6 +1,7 @@
 #include "status_web.hpp"
 
 #include "device_name.hpp"
+#include "ota_recovery.hpp"
 
 #include <esp_http_server.h>
 #include <esp_timer.h>
@@ -73,6 +74,25 @@ esp_err_t serve_dashboard(httpd_req_t *request) {
     return httpd_resp_send_chunk(request, nullptr, 0);
 }
 
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+esp_err_t serve_recovery(httpd_req_t *request) {
+    const auto *running = esp_ota_get_running_partition();
+    const auto *other = esp_ota_get_next_update_partition(running);
+    if (!running || !other) return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Missing slot");
+    esp_ota_img_states_t state{};
+    const bool confirmed = esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_VALID;
+    char body[256];
+    std::snprintf(body, sizeof(body),
+        "{\"running_offset\":%" PRIu32 ",\"other_offset\":%" PRIu32 ",\"other_size\":%" PRIu32
+        ",\"confirmed\":%s,\"pending\":%s,\"fallback_verified\":%s}",
+        running->address, other->address, other->size, confirmed ? "true" : "false",
+        recovery::pending() ? "true" : "false", recovery::verified_fallback() ? "true" : "false");
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, body);
+}
+#endif
+
 esp_err_t serve_state(httpd_req_t *request) {
     portENTER_CRITICAL(&snapshot_lock);
     const auto snapshot = latest;
@@ -119,6 +139,9 @@ esp_err_t status_web_start() {
     auto config = httpd_config_t HTTPD_DEFAULT_CONFIG();
     config.max_open_sockets = 3;
     config.max_uri_handlers = 2;
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    config.max_uri_handlers++;
+#endif
     config.backlog_conn = 2;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 2;
@@ -136,6 +159,12 @@ esp_err_t status_web_start() {
     const httpd_uri_t api{.uri = "/api/state", .method = HTTP_GET, .handler = serve_state, .user_ctx = nullptr};
     result = httpd_register_uri_handler(server, &page);
     if (result == ESP_OK) result = httpd_register_uri_handler(server, &api);
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    const httpd_uri_t recovery_api{
+        .uri = "/api/recovery", .method = HTTP_GET, .handler = serve_recovery, .user_ctx = nullptr,
+    };
+    if (result == ESP_OK) result = httpd_register_uri_handler(server, &recovery_api);
+#endif
 #if CONFIG_CN105_SIGNED_WEB_OTA
     const httpd_uri_t ota{
         .uri = "/api/ota", .method = HTTP_POST, .handler = upload_signed_firmware, .user_ctx = nullptr,

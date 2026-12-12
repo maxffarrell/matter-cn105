@@ -1,5 +1,33 @@
 # Validation status
 
+## Signed C3 recovery candidate, December 11, 2026
+
+ESP-IDF 6.0.2 and ESP-Matter 1.6.1 built the Matter plus web candidate
+(1,740,144 bytes, 1,744,863 with Matter signature trailer). The separate
+size-optimized direct GitHub plus web build (1,786,400 bytes) fit the 1,835,008-byte slot
+limit. The direct build received compile and size checks only in this run.
+
+With esp-emu 1.4.0, an emulated Matter fabric and simulated CN105 UART:
+
+- A truncated web upload and reset preserved the confirmed app. Retrying the
+  signed package moved 0.1.16 to 0.2.1 on a synthetic layout with app offsets
+  0x1d0000 and 0x10000. Both apps were VALID after a second reset. Two
+  emulator flash reads matched the expected app and bootloader bytes.
+- The confirmed candidate rejected a wrong-key, wrong-product package and a
+  replay of the same version with HTTP 403. Recovery status stayed unchanged.
+- Resetting a pending 0.2.1 trial marked it ABORTED and restored 0.1.16.
+  The previous dashboard responded. A separate test-key run detected
+  deliberate damage to the fallback and withheld confirmation.
+- With no CN105 response, the test-key build reset after 300 seconds and
+  the bootloader loaded the previous app. This timeout run lacked the
+  previous ELF for emulated BLE, so it established version and slot only.
+  The separate early-reset run loaded both ELFs and verified HTTP recovery.
+
+The simulated layout used synthetic NVS placement. No installed flash was
+read or written. Physical power interruption, installed bootloader behavior,
+Apple Home reachability and live heat-pump operation remain hardware gates.
+See [recovery checks](recovery.md).
+
 ## Hardware observations with ESP-IDF 6.0.2 and ESP-Matter 1.6.1
 
 | Setup | Observed result |

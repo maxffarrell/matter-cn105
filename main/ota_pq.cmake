@@ -42,7 +42,7 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MLD_CONFIG_FILE="ota_pq_mldsa_config.h")
 if(NOT github_requires)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ota_set_boot_partition")
-    if(CONFIG_CN105_SIGNED_WEB_OTA)
+    if(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
         target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ota_begin")
     endif()
 endif()

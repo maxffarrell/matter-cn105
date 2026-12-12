@@ -1,3 +1,4 @@
+#include "../main/ota_health.hpp"
 #include "cn105/protocol.hpp"
 #include "cn105/session.hpp"
 
@@ -200,9 +201,21 @@ void test_queued_start_is_discarded_on_disconnect() {
     session.tick(8000);
     CHECK(writes.back()[1] == 0x41 && writes.back()[8] == 0x01);
 }
+void test_ota_health() {
+    app::recovery::HealthWindow health;
+    for (int i = 0; i < 30; ++i) CHECK(!health.observe(i * 1000000, i, true));
+    CHECK(!health.observe(30000000, 29, true));  // Duplicate frame
+    CHECK(health.observe(31000000, 30, true));
+    CHECK(!health.observe(32000000, 31, false)); // Lost fabric, Wi-Fi or CN105
+    CHECK(!health.observe(33000000, 32, true));
+    CHECK(!health.observe(64000000, 33, true)); // Stale reports cannot prove a healthy boot
+    for (int i = 1; i < 30; ++i) CHECK(!health.observe(64000000 + i * 1000000, 33 + i, true));
+    CHECK(health.observe(94000000, 63, true));
+}
 }  // namespace
 
 int main() {
+    test_ota_health();
     test_protocol();
     test_parser_and_decoding();
     test_unknown_values_do_not_overwrite();

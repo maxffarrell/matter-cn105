@@ -1,4 +1,5 @@
 #include "ota_pq.hpp"
+#include "ota_recovery.hpp"
 #include "ota_pq_public_key.hpp"
 
 #ifndef CN105_GITHUB_OTA
@@ -98,10 +99,11 @@ bool authorize(const esp_partition_t *partition, chip::OTARequestorInterface &re
 
 extern "C" esp_err_t __real_esp_ota_set_boot_partition(const esp_partition_t *partition);
 
-#if CONFIG_CN105_SIGNED_WEB_OTA
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
 extern "C" esp_err_t __real_esp_ota_begin(const esp_partition_t *, size_t, esp_ota_handle_t *);
 extern "C" esp_err_t __wrap_esp_ota_begin(const esp_partition_t *partition, size_t size, esp_ota_handle_t *handle) {
     if (app::ota_pq::exclusive_update.load()) return ESP_ERR_INVALID_STATE;
+    if (!app::recovery::can_stage(partition)) return ESP_ERR_INVALID_STATE;
     return __real_esp_ota_begin(partition, size, handle);
 }
 #endif
@@ -120,6 +122,9 @@ extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *pa
         return ESP_ERR_OTA_VALIDATE_FAILED;
     }
 
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    if (!app::recovery::can_stage(partition)) return ESP_ERR_INVALID_STATE;
+#endif
     ESP_LOGI(kTag, "OTA authorized by ML-DSA-87");
     return __real_esp_ota_set_boot_partition(partition);
 }
@@ -128,6 +133,7 @@ extern "C" esp_err_t __wrap_esp_ota_set_boot_partition(const esp_partition_t *pa
 #if CONFIG_CN105_SIGNED_WEB_OTA
 namespace app::ota_pq {
 esp_err_t begin_web_image(const esp_partition_t *partition, esp_ota_handle_t *handle) {
+    if (!recovery::can_stage(partition)) return ESP_ERR_INVALID_STATE;
 #ifdef CN105_GITHUB_OTA
     return esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES, handle);
 #else
@@ -136,6 +142,7 @@ esp_err_t begin_web_image(const esp_partition_t *partition, esp_ota_handle_t *ha
 }
 
 esp_err_t select_web_image(const esp_partition_t *partition) {
+    if (!recovery::can_stage(partition)) return ESP_ERR_INVALID_STATE;
 #ifdef CN105_GITHUB_OTA
     return esp_ota_set_boot_partition(partition);
 #else

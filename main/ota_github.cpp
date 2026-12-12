@@ -1,4 +1,5 @@
 #include "ota_github.hpp"
+#include "ota_recovery.hpp"
 
 #include "ota_pq.hpp"
 #include "ota_pq_public_key.hpp"
@@ -154,13 +155,14 @@ void check_release(nvs_handle_t nvs) {
     ota_pq::UpdateSlotLock lock;
     if (!lock) return;
     const auto *slot = esp_ota_get_next_update_partition(nullptr);
-    if (!slot || slot == esp_ota_get_running_partition() ||
+    if (!recovery::can_stage(slot) ||
         release.image_size == 0 || release.image_size > slot->size) return;
     {
         auto client = fetch(CN105_GITHUB_OTA_ASSET(".bin"), release.image_size);
         if (!client || !stage_image(client.get(), release, slot)) return;
     }
 
+    if (!recovery::can_stage(slot)) return;
     // Suppress repeated boot attempts at the same version if the bootloader rolls it back.
     if (nvs_set_u32(nvs, "attempted", release.version) != ESP_OK || nvs_commit(nvs) != ESP_OK) return;
     err = esp_ota_set_boot_partition(slot);
@@ -175,16 +177,6 @@ void check_release(nvs_handle_t nvs) {
     esp_restart();
 }
 
-void rollback_unconfirmed_boot(intptr_t) {
-    // Run alongside Matter's boot confirmation on its event thread to serialize the two writes.
-    esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
-        state != ESP_OTA_IMG_PENDING_VERIFY) return;
-    ESP_LOGE(kTag, "GitHub OTA boot never passed the Matter and CN105 health check, rolling back");
-    const auto error = esp_ota_mark_app_invalid_rollback_and_reboot();
-    ESP_LOGE(kTag, "Rollback could not select the previous slot: %s", esp_err_to_name(error));
-}
-
 void update_task(void *) {
     nvs_handle_t nvs;
     if (nvs_open("cn105_gh_ota", NVS_READWRITE, &nvs) != ESP_OK) {
@@ -197,27 +189,10 @@ void update_task(void *) {
 
     // Allow the network and the main Matter task to initialize before checking for an update.
     vTaskDelay(pdMS_TO_TICKS(60000));
-    const int64_t boot_deadline = esp_timer_get_time() + 240LL * 1000 * 1000;
     while (true) {
-        esp_ota_img_states_t state{};
-        const auto state_error = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state);
-        if (state_error == ESP_OK && state == ESP_OTA_IMG_NEW) {
-            // An older bootloader can boot an application marked NEW without entering the rollback flow.
-            ESP_LOGE(kTag, "Running bootloader did not enter rollback verification; direct OTA disabled");
-            break;
-        }
-        if (state_error != ESP_OK && state_error != ESP_ERR_NOT_FOUND) {
-            ESP_LOGE(kTag, "Could not determine the running slot state: %s", esp_err_to_name(state_error));
-            break;
-        }
-        const bool pending = state_error == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY;
-        if (pending && esp_timer_get_time() >= boot_deadline &&
-            chip::DeviceLayer::PlatformMgr().ScheduleWork(rollback_unconfirmed_boot) != CHIP_NO_ERROR) {
-            ESP_LOGE(kTag, "Could not schedule recovery for the unconfirmed GitHub OTA boot");
-        }
         esp_netif_ip_info_t ip{};
         auto *wifi = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        if (pending || !wifi || esp_netif_get_ip_info(wifi, &ip) != ESP_OK ||
+        if (recovery::pending() || !wifi || esp_netif_get_ip_info(wifi, &ip) != ESP_OK ||
             !ip.ip.addr || time(nullptr) < kMinimumTime) {
             vTaskDelay(pdMS_TO_TICKS(30000));
             continue;

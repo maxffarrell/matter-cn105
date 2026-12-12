@@ -30,10 +30,14 @@ jobs:
               printf "CONFIG_CN105_UART_RX_PIN=20\nCONFIG_CN105_UART_TX_PIN=21\nCONFIG_CN105_STATUS_WEB=y\nCONFIG_CN105_SIGNED_WEB_OTA=y\n" > sdkconfig.defaults.ci
               idf.py -B build-direct-ci -D IDF_TARGET=esp32c3 \
                 -D SDKCONFIG=/tmp/sdkconfig \
-                "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.ci;sdkconfig.defaults.github-ota" \
+                "-D SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.ci;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery" \
                 -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/tmp/build-test-public.bin \
                 -D MATTER_CN105_GITHUB_OTA_REPO=example/matter-cn105 \
                 -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
+              grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
+              grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
+              test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
+              python test/check_recovery.py
             '
           git diff --exit-code -- dependencies.lock
 
