@@ -41,10 +41,9 @@ runs:
       with:
         path: ${{ runner.temp }}/idf-ccache
         key: idf-${{ runner.arch }}-${{ inputs.profile }}/${{ steps.config.outputs.digest }}
-        # The slash isolates C3 from C3 bench and direct. Last entry seeds migration from main.
+        # The slash isolates C3 from C3 bench and direct.
         restore-keys: |
           idf-${{ runner.arch }}-${{ inputs.profile }}/
-          idf-${{ runner.arch }}-${{ inputs.profile }}-6c3c2dd0d3fcde2841e4405c737034742b06f99790727a0cd9d9bbf50aa73eb9
     - shell: bash
       env:
         BUILD_COMMAND: ${{ inputs.command }}
