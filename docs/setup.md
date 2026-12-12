@@ -85,18 +85,22 @@ GitHub release draft** unchecked. Pull requests targeting main and pushes
 to main also start the checks.
 
 The eight board profiles run in parallel on standard `ubuntu-latest` runners.
-Each profile has a separate 400 MB compiler cache. Its key includes the
-SDK, build command, dependency lock, CMake files and the defaults used by
-that profile. A C6 configuration change leaves other boards' keys alone.
-When a key changes, the runner restores the last cache for that profile
-and ccache checks which objects it can reuse. Only main saves caches.
-Every run still links and checks newly built images. Check the build log
-for the restored key and ccache hits. A new toolchain or an evicted cache
-can still require a full rebuild. A newer commit cancels stale builds on the same PR or on main.
-Manual runs stay independent.
+A newer commit cancels stale builds on the same PR or on main. Manual runs
+stay independent.
+
+When firmware inputs match, CI verifies the cached files' checksums and
+reuses the unsigned build from a successful main job. Documentation and
+host test edits can take this path. The job summary and the verification
+JSON's `sourceCommit` identify the original build. To force ESP-IDF to run,
+select **Rebuild with ESP-IDF** or pass `-f rebuild=true` when dispatching.
+
+Changes to firmware, version, SDK, dependencies, build command or relevant
+board defaults trigger a fresh build. Each profile has its own 400 MB
+compiler cache, so C6 changes leave other boards' caches alone. Only main
+saves caches. A new toolchain or cache eviction can require a cold build.
 
 The host tests run once. See [rollback coverage](recovery.md) for emulator
-support and the five-minute timeout option. Each board job builds an app and Matter OTA,
+support and the five-minute timeout option. Each board job creates a fresh Matter OTA,
 checks the version and payload against the app, checks both slots and
 reports the remaining space. Download the matching `bench-<profile>`
 artifact within seven days. It contains the app, OTA, verification JSON

@@ -24,7 +24,9 @@ gh workflow run release.yml --ref main -f draft_source_release=true
 gh workflow run github-ota.yml --ref main -f verify_release_draft=true
 ```
 
-Leave the draft options off to rebuild and test. Selecting the five-minute
+Leave the draft options off to run tests. Select **Rebuild with ESP-IDF**
+to bypass unsigned image reuse. Release signing always uses a separate
+offline build. Selecting the five-minute
 timeout test runs the full simulation on the selected workflow's emulated profiles.
 
 ## Cut a source release
