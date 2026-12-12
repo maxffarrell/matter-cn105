@@ -60,10 +60,23 @@ jobs:
         run: |
           git diff --exit-code -- dependencies.lock
 
+      # Include follow-up commits after the version bump.
+      - name: Require the full timeout test for untagged versions on main
+        id: recovery
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(scripts/ota-release.sh --print-version)"
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if ! grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Boot C3 and verify recovery in esp-emu
         timeout-minutes: 12
         env:
-          TEST_HEALTH_TIMEOUT: ${{ inputs.test_health_timeout }}
+          TEST_HEALTH_TIMEOUT: ${{ inputs.test_health_timeout || steps.recovery.outputs.full == 'true' }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/esp-emu.tar.gz"

@@ -12,7 +12,8 @@ The scripts compile the native helper in `build-tools` on first use.
 Wait for **Firmware release** and **Direct GitHub OTA** to pass on the
 push to `main`. Draft creation and signed draft verification check both
 results for that exact commit. A missing, failed or unfinished run blocks
-the draft step. Rerun the original push checks if needed.
+the draft step. For an untagged version the push checks include the full
+C3 health timeout and rollback simulation. Rerun failed push checks if needed.
 
 With those checks complete, create the draft, sign offline and upload the assets as described below, and run verification separately.
 

@@ -20,7 +20,10 @@ Every pull request to main and push to main runs two short C3 tests.
 The first resets a pending trial and checks the boot log, OTA sequence
 numbers, states and CRCs for rollback to the other slot. The second corrupts
 the fallback and checks that the app detects it and stays unconfirmed.
-The optional test waits for the firmware's own deadline to trigger rollback.
+For an untagged version, every push to main also waits for the firmware's
+five-minute health deadline and verifies rollback. This includes fixes after
+the version bump. Draft creation and verification require this push run to
+pass. On a tagged version or branch, select the timeout test manually.
 
 The runner uses esp-emu 1.5.0, a throwaway verification key and a blank
 4 MiB flash populated with the CI bootloader, partition table and the same
