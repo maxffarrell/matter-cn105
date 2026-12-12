@@ -7,10 +7,17 @@ fw="$root/scripts/fw"
 build=$(cd "$1" && pwd)
 shift
 emulator=esp-emu
+images=()
+symbols=(--elf "$build/matter_cn105.elf")
 cases=(reset damaged)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --emulator) emulator=$2; shift ;;
+        --images)
+            images=("$(realpath "$2")" "$(realpath "$3")")
+            # The generic CI ELF does not match either release binary.
+            symbols=()
+            shift 2 ;;
         --timeout-test) cases+=(timeout) ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
@@ -51,10 +58,10 @@ check_slots() {
     "$fw" slots slots.bin "$1"
 }
 for mode in "${cases[@]}"; do
-    "$fw" trial "$build" "$mode" >offsets
+    "$fw" trial "$build" "$mode" ${images[@]+"${images[@]}"} >offsets
     read -r chip metadata trial fallback <offsets
     port=$((24000 + RANDOM))
-    "$emulator" --chip "$chip" --firmware flash.bin --elf "$build/matter_cn105.elf" \
+    "$emulator" --chip "$chip" --firmware flash.bin ${symbols[@]+"${symbols[@]}"} \
         --control-tcp "127.0.0.1:$port" --net user --timeout 480 >boot.log 2>&1 &
     pid=$!
     wait_for_log "Loaded app from partition at offset $trial"

@@ -1,5 +1,13 @@
 # Matter CN105 changelog
 
+## 0.2.3
+
+### Patch Changes
+
+- Enable rollback on all eight development profiles. An app update cannot replace an older bootloader.
+- Build with ESP-IDF 6.1.1 and test failed trial boots on six emulated targets. C2 and C61 still require physical recovery tests.
+- Verify both signed C3 update formats, their shared firmware payload and the release checksums.
+
 ## 0.2.2
 
 ### Patch Changes

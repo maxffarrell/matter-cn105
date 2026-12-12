@@ -36,13 +36,23 @@ five-minute health deadline and verifies rollback. This includes fixes after
 the version bump. Draft creation and verification require this push run to
 pass. On a tagged version or branch, select the timeout test manually.
 
-The runner uses esp-emu 1.5.0 and a blank
+Routine CI uses esp-emu 1.5.0 and a blank
 4 MiB flash populated with the CI bootloader, partition table and the same
 app in both slots. The direct C3 build uses a throwaway verification key.
 Slot offsets distinguish the two boots. No credentials,
 hardware dumps or private keys are needed. These tests start at trial boot.
 They do not transfer an update, provision a fabric, confirm a healthy
 installation, or prove physical recovery on a particular controller.
+
+### Signed release check
+
+Draft verification uses the actual signed C3 release image and the latest
+stable signed image in separate slots with the CI bootloader and partition
+table. The check requires both manifests to verify with the enrolled key
+and the candidate version to be newer. Reset must return to the previous
+image. A damaged fallback must leave the candidate unconfirmed. This
+simulation is the release gate. It does not establish the bootloader,
+flash layout or wiring of an existing installation.
 
 ## Check the signed C3 device
 

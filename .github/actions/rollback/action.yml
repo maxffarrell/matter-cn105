@@ -7,6 +7,12 @@ inputs:
   full:
     description: Include the health deadline test
     default: 'false'
+  candidate:
+    description: Absolute path to the verified signed release image
+    default: ''
+  previous:
+    description: Absolute path to the verified previous release image
+    default: ''
 runs:
   using: composite
   steps:
@@ -28,6 +34,8 @@ runs:
       name: Verify recovery in esp-emu
       env:
         BUILD_DIR: ${{ inputs.build }}
+        CANDIDATE: ${{ inputs.candidate }}
+        PREVIOUS: ${{ inputs.previous }}
         TEST_HEALTH_TIMEOUT: ${{ inputs.full == 'true' || steps.recovery.outputs.full == 'true' }}
       run: |
         set -euo pipefail
@@ -38,5 +46,8 @@ runs:
         tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 \
           esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu
         options=()
+        if [[ -n "$CANDIDATE" || -n "$PREVIOUS" ]]; then
+          options+=(--images "$CANDIDATE" "$PREVIOUS")
+        fi
         if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
         test/boot-rollback.sh "$BUILD_DIR" --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -47,7 +47,7 @@ jobs:
           "$openssl" pkeyutl -verify -rawin -pubin -inkey "$tmp/public.pem" -in package.json -sigfile "$tmp/signature"
       - name: Prepare the ESP32-C3 direct OTA profile
         uses: ./.github/actions/idf-build
-        with:
+        with: &direct-build
           profile: esp32c3-wifi-direct
           build: build-direct-ci
           rebuild: ${{ inputs.rebuild || false }}
@@ -106,8 +106,28 @@ jobs:
           profile="esp32c3-wifi-cn105"
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
           test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
-          assets="$(mktemp -d)"
+          assets="$RUNNER_TEMP/release-check"
+          mkdir -p "$assets"
           printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
-          gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
+          gh release download "$tag" --dir "$assets/files" --pattern "$profile.bin" \
+            --pattern "$profile.manifest" --pattern "$profile.webota" --pattern ota-public.pem \
+            --pattern SHA256SUMS --pattern third-party-notices.zip
+          scripts/verify-release.sh "$assets/files" "$assets/public.pem" "$software_version"
+          previous="$(gh release view --json tagName --jq .tagName)"
+          [[ "$previous" =~ ^v([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]
+          prior=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
+          (( prior < software_version ))
+          gh release download "$previous" --dir "$assets/prior" --pattern "$profile.bin" --pattern "$profile.manifest"
           scripts/pq-ota.sh --openssl "$OPENSSL_CLI" verify-github \
-            "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000
+            "$assets/prior" "$assets/public.pem" "$profile" "$prior" 0xfff1 0x8000
+          echo "Testing signed $tag with verified fallback $previous" >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore the tested C3 bootloader and partition table
+        uses: ./.github/actions/idf-build
+        with: *direct-build
+      - name: Boot the signed candidate and roll back to the previous release
+        timeout-minutes: 8
+        uses: ./.github/actions/rollback
+        with:
+          build: build-direct-ci
+          candidate: ${{ runner.temp }}/release-check/files/esp32c3-wifi-cn105.bin
+          previous: ${{ runner.temp }}/release-check/prior/esp32c3-wifi-cn105.bin
