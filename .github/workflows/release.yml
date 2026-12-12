@@ -36,7 +36,7 @@ jobs:
           }
           JS
           npm ci --ignore-scripts
-          python3 scripts/ota-release.py --print-version
+          scripts/ota-release.sh --print-version
       - name: Test CN105 protocol and session
         run: |
           cmake -S . -B build-host -DMATTER_CN105_HOST_BUILD=ON
@@ -51,11 +51,14 @@ jobs:
           persist-credentials: false
       - name: Build and verify ESP32-C3 bench OTA package
         run: |
+          mkdir build
           docker run --rm \
             --volume "$PWD:/project" --workdir /project \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
             espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
-            bash -euc 'python test/check_recovery.py && python scripts/ota-release.py'
+            idf.py -B build -D IDF_TARGET=esp32c3 -D SDKCONFIG=/tmp/sdkconfig \
+              -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.ota-bench' build
+          scripts/ota-release.sh --package-board esp32c3-wifi-bench --build-dir build
           git diff --exit-code -- dependencies.lock
       - name: Retain the bench package for private testing
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.private
@@ -77,7 +80,7 @@ jobs:
         with:
           persist-credentials: false
       - id: matrix
-        run: echo "boards=$(python3 scripts/ota-release.py --list-boards)" >> "$GITHUB_OUTPUT"
+        run: echo "boards=$(scripts/ota-release.sh --list-boards)" >> "$GITHUB_OUTPUT"
 
   board-versions:
     name: Build and verify ${{ matrix.profile }}
@@ -95,15 +98,16 @@ jobs:
           persist-credentials: false
       - name: Verify default firmware and Matter versions
         run: |
+          mkdir build
           docker run --rm --volume "$PWD:/project" --workdir /project \
             -e PROFILE -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
             espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 \
             bash -euc '
               target="${PROFILE%-*}"
               defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
-              idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
-              python scripts/ota-release.py --verify-board "$PROFILE" --build-dir build >build/verification.json
+              idf.py -B build -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build
             '
+          scripts/ota-release.sh --package-board "$PROFILE" --build-dir build >build/verification.json
           mkdir artifacts
           cp build/verification.json "artifacts/$PROFILE.json"
           cp build/matter_cn105.bin "artifacts/$PROFILE.bin"
@@ -136,7 +140,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(python3 scripts/ota-release.py --print-version)"
+          version="$(scripts/ota-release.sh --print-version)"
           tag="v$version"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           existing_tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"

@@ -40,7 +40,7 @@ installation, or prove physical recovery on a particular controller.
    with trusted reference binaries from the device's deployment records.
 
    ```sh
-   python scripts/check-recovery.py read1.bin read2.bin bootloader.bin selected.bin fallback.bin
+   scripts/fw check-recovery read1.bin read2.bin bootloader.bin selected.bin fallback.bin
    ```
 
    Use the exact deployed bootloader bytes, including any header changes made

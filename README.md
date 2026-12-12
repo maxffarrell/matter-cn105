@@ -29,6 +29,8 @@ You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to yo
 <details>
 <summary>Development and testing</summary>
 
+Install the [host tools](docs/releases.md#host-tools) before running the tests.
+
 ```sh
 cmake -S . -B build-host -DMATTER_CN105_HOST_BUILD=ON
 cmake --build build-host --parallel

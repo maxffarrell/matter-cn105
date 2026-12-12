@@ -18,7 +18,7 @@ CI, and any distributed firmware. OpenSSL 3.5 or newer is required for the
 file-based bench signing commands.
 
 ```sh
-python scripts/pq-ota.py public-key /path/to/bench-public.pem /path/to/bench-public.bin
+scripts/pq-ota.sh public-key /path/to/bench-public.pem /path/to/bench-public.bin
 idf.py -B build-pq-initial -D IDF_TARGET=esp32c3 -D SDKCONFIG=sdkconfig.pq-initial \
   -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.ota-bench' \
   -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/path/to/bench-public.bin \
@@ -37,7 +37,7 @@ build directory and sdkconfig, and a higher software version. With the IDF
 environment active, package the resulting build for a local OTA Provider:
 
 ```sh
-python scripts/pq-ota.py package build-pq-next /path/to/bench-signing.pem bench-pq.ota
+scripts/pq-ota.sh package build-pq-next /path/to/bench-signing.pem bench-pq.ota
 ```
 
 An enabled build deliberately omits the unsigned `matter_ota` target. The

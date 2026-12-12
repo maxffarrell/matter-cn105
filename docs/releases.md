@@ -1,5 +1,12 @@
 # Releases and Matter OTA
 
+## Host tools
+
+Use Bash, a native C++17 compiler, jq and OpenSSL development headers.
+On macOS install Homebrew openssl@3 and jq. On Ubuntu use g++, libssl-dev
+and jq. Signing and signature verification require OpenSSL 3.5 or newer.
+The scripts compile the native helper in `build-tools` on first use.
+
 ## Cut a source release
 
 1. Use Node 24 and run `npm ci`. Add a changeset with `npm run changeset` for each change intended for release.
@@ -16,10 +23,9 @@ prerelease suffixes. Use GitHub's prerelease flag to label source previews.
 
 ## Verify a bench OTA
 
-Run `python scripts/ota-release.py` in the activated ESP-IDF 6.0.2 environment,
-or dispatch **Firmware release** on `main`. On a private repo, a manual run
-retains the `esp32c3-wifi-bench-ota` artifact for seven days. Public runs
-verify the package without uploading firmware. The manifest includes the
+Run `scripts/ota-release.sh` in the activated ESP-IDF 6.0.2 environment,
+or dispatch **Firmware release** on `main`. The isolated C3 package is retained on manual private-repository runs.
+The separate board matrix publishes unsigned development artifacts for seven days. The manifest includes the
 SHA-256 digest of the full `.ota` file in hex and Base64.
 
 This profile uses the Matter test identity `0xFFF1/0x8001` and disables the
@@ -63,8 +69,8 @@ automatic firmware transport. The shared C3 release profile also enables manual 
    ```sh
    idf.py -B build-release -D IDF_TARGET=esp32c3 -D SDKCONFIG=sdkconfig.release \
      -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery' \
-     -D PROJECT_VER="$(python scripts/ota-release.py --print-version)" \
-     -D PROJECT_VER_NUMBER="$(python scripts/ota-release.py --print-software-version)" \
+     -D PROJECT_VER="$(scripts/ota-release.sh --print-version)" \
+     -D PROJECT_VER_NUMBER="$(scripts/ota-release.sh --print-software-version)" \
      -D MATTER_CN105_MANUFACTURER=Mitsubishi -D 'MATTER_CN105_MODEL=CN105 Controller' \
      -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/path/to/verified-public.bin \
      -D MATTER_CN105_GITHUB_OTA_REPO=maxffarrell/matter-cn105 \
@@ -77,9 +83,9 @@ automatic firmware transport. The shared C3 release profile also enables manual 
    `MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105`, and set
    `MATTER_CN105_OTA_PQ_PUBLIC_KEY` to the raw ML-DSA-87 public key.
    Set `PROJECT_VER` and `PROJECT_VER_NUMBER` using
-   `python scripts/ota-release.py --print-version` and
-   `python scripts/ota-release.py --print-software-version`.
-2. On the signing host, run `python scripts/pq-ota.py package-github BUILD_DIR SIGNING_KEY NEW_OUTPUT_DIR`.
+   `scripts/ota-release.sh --print-version` and
+   `scripts/ota-release.sh --print-software-version`.
+2. On the signing host, run `scripts/pq-ota.sh package-github BUILD_DIR SIGNING_KEY NEW_OUTPUT_DIR`.
    Keep the release key offline. The packaging command checks the embedded
    trust anchor, both OTA slot sizes, and the absence of custom commissioning
    files, preset Wi-Fi credentials, and device-specific build labels.
@@ -98,7 +104,7 @@ automatic firmware transport. The shared C3 release profile also enables manual 
 
 For a pilot migrating from an enrolled ML-DSA-87 Matter OTA build, the
 existing signer can authorize a private one-off Matter package by passing its
-raw public key as `--migration-anchor` to `pq-ota.py package`. The new build
+raw public key as `--migration-anchor` to `pq-ota.sh package`. The new build
 can embed a separate GitHub release key. Keep the migration image private
 if it contains device-specific commissioning data. Verify rollback support
 in the pilot's installed bootloader and confirm the recovery path before
@@ -126,7 +132,7 @@ On the signing host, package an app with a higher software version using
 the controller's enrolled signing key. Send the package over the local Wi-Fi:
 
 ```sh
-python scripts/pq-ota.py package-web BUILD_DIR SIGNING_KEY recovery.webota
+scripts/pq-ota.sh package-web BUILD_DIR SIGNING_KEY recovery.webota
 curl --fail-with-body -H 'Content-Type: application/octet-stream' \
   --data-binary @recovery.webota http://right-split.local/api/ota
 ```

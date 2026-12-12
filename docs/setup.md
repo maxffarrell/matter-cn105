@@ -53,7 +53,7 @@ The default app and Matter versions come from `package.json`. Use a fresh
 build directory if an older build cached a version. To override the version
 for a bench test, set both `PROJECT_VER` and `PROJECT_VER_NUMBER`.
 
-With ESP-IDF active, choose a profile from the table and run the following
+Install the [host tools](releases.md#host-tools). With ESP-IDF active, choose a profile from the table and run the following
 in Bash. This builds and checks the local development image without flashing.
 
 ```bash
@@ -62,7 +62,7 @@ target="${profile%-*}"
 defaults="sdkconfig.defaults;sdkconfig.defaults.$target"
 idf.py -B "build-$profile" -D SDKCONFIG="sdkconfig.$profile" \
   -D IDF_TARGET="$target" -D SDKCONFIG_DEFAULTS="$defaults" build matter_ota
-python scripts/ota-release.py --verify-board "$profile" --build-dir "build-$profile"
+scripts/ota-release.sh --verify-board "$profile" --build-dir "build-$profile"
 ```
 
 The C5 and C6 builds trim logs and omit the interactive shell to fit both OTA

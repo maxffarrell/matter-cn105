@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Compile the native host tool on demand, independent of the ESP cross-compiler.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out="$root/build-tools"
+mkdir -p "$out"
+if [[ ! -x "$out/firmware" || "$root/scripts/firmware.cpp" -nt "$out/firmware" ||
+      "$root/scripts/firmware.hpp" -nt "$out/firmware" || "$0" -nt "$out/firmware" ]]; then
+    flags=()
+    if [[ $(uname) == Darwin ]]; then
+        prefix=$(brew --prefix openssl@3)
+        flags+=("-I$prefix/include" "-L$prefix/lib")
+    fi
+    trap 'rm -f "$out/firmware.$$"' EXIT
+    c++ -std=c++17 -O2 -Wall -Wextra "${flags[@]}" "$root/scripts/firmware.cpp" -lcrypto -o "$out/firmware.$$"
+    mv "$out/firmware.$$" "$out/firmware"
+fi
+exec "$out/firmware" "$@"

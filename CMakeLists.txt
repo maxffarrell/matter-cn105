@@ -4,10 +4,9 @@ if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
     # Resolve defaults on every configure. Cached defaults survive a package version bump.
     if(NOT DEFINED PROJECT_VER AND NOT DEFINED PROJECT_VER_NUMBER)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/package.json" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.py")
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            "${CMAKE_CURRENT_SOURCE_DIR}/package.json" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.sh")
         execute_process(
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.py" --print-build-version
+            COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ota-release.sh" --print-build-version
             OUTPUT_VARIABLE release_version OUTPUT_STRIP_TRAILING_WHITESPACE
             RESULT_VARIABLE version_status)
         if(NOT version_status EQUAL 0)
@@ -69,8 +68,6 @@ if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
     endif()
 
     if(CONFIG_ENABLE_OTA_REQUESTOR AND NOT MATTER_CN105_OTA_PQ_PUBLIC_KEY)
-        idf_build_get_property(ota_python PYTHON)
-        idf_component_get_property(matter_dir espressif__esp_matter COMPONENT_DIR)
         if(CONFIG_APP_PROJECT_VER_FROM_CONFIG)
             set(ota_version "${CONFIG_APP_PROJECT_VER}")
             set(ota_version_number "${CONFIG_DEVICE_SOFTWARE_VERSION_NUMBER}")
@@ -78,11 +75,10 @@ if(DEFINED ENV{IDF_PATH} AND NOT MATTER_CN105_HOST_BUILD)
             set(ota_version "${PROJECT_VER}")
             set(ota_version_number "${PROJECT_VER_NUMBER}")
         endif()
-        set(ota_tool "${matter_dir}/connectedhomeip/connectedhomeip/src/app/ota_image_tool.py")
         add_custom_target(matter_ota
-            COMMAND "${ota_python}" "${ota_tool}" create
-                -v "${CONFIG_DEVICE_VENDOR_ID}" -p "${CONFIG_DEVICE_PRODUCT_ID}"
-                -vn "${ota_version_number}" -vs "${ota_version}" -da sha256
+            COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fw" create
+                "${CONFIG_DEVICE_VENDOR_ID}" "${CONFIG_DEVICE_PRODUCT_ID}"
+                "${ota_version_number}" "${ota_version}"
                 "${CMAKE_BINARY_DIR}/matter_cn105.bin" "${CMAKE_BINARY_DIR}/matter_cn105.ota"
             DEPENDS gen_project_binary
             VERBATIM

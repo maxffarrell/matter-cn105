@@ -42,7 +42,6 @@ jobs:
               grep -Fxq "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" build-direct-ci/bootloader/config/sdkconfig.h
               grep -Fxq "#define CONFIG_CN105_SIGNED_WEB_OTA 1" build-direct-ci/config/sdkconfig.h
               test "$(wc -c < build-direct-ci/matter_cn105.bin)" -le 1835008
-              python test/check_recovery.py
             '
           git diff --exit-code -- dependencies.lock
 
@@ -60,11 +59,13 @@ jobs:
             esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu
           options=()
           if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
-          python3 -u test/boot_rollback.py build-direct-ci --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          test/boot-rollback.sh build-direct-ci --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   verify-release-draft:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft
-    needs: build
+    # GitHub restricts draft releases to callers with push access.
+    permissions:
+      contents: write
     runs-on: macos-15
     environment: github-ota-release
     steps:
@@ -77,8 +78,8 @@ jobs:
           OTA_PUBLIC_KEY: ${{ vars.OTA_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          version="$(python3 scripts/ota-release.py --print-version)"
-          software_version="$(python3 scripts/ota-release.py --print-software-version)"
+          version="$(scripts/ota-release.sh --print-version)"
+          software_version="$(scripts/ota-release.sh --print-software-version)"
           tag="v$version"
           profile="esp32c3-wifi-cn105"
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
@@ -87,5 +88,5 @@ jobs:
           printf '%s\n' "$OTA_PUBLIC_KEY" > "$assets/public.pem"
           gh release download "$tag" --dir "$assets" --pattern "$profile.bin" --pattern "$profile.manifest"
           openssl="$(brew --prefix openssl@3)/bin/openssl"
-          python3 scripts/pq-ota.py --openssl "$openssl" verify-github \
+          scripts/pq-ota.sh --openssl "$openssl" verify-github \
             "$assets" "$assets/public.pem" "$profile" "$software_version" 0xfff1 0x8000

@@ -13,7 +13,7 @@ Bytes read_exact(const char *path) {
     return bytes;
 }
 
-// Run against a manifest produced by scripts/pq-ota.py package-github.
+// Run against a manifest produced by scripts/pq-ota.sh package-github.
 int main(int argc, char **argv) {
     using namespace app::ota_pq;
     if (argc != 8) return 2;
