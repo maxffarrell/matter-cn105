@@ -167,6 +167,7 @@ jobs:
         uses: ./.github/actions/rollback
         with:
           build: kit
+          full: ${{ inputs.test_health_timeout }}
       - name: Report experimental hardware
         if: matrix.board == 'esp32c2-wifi' || matrix.board == 'esp32c61-wifi'
         run: echo 'Experimental. No esp-emu target. Only signatures, images and layout verified.' >> "$GITHUB_STEP_SUMMARY"

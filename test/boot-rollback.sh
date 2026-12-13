@@ -8,8 +8,7 @@ build=$(cd "$1" && pwd)
 shift
 emulator=esp-emu
 images=()
-symbols=()
-if [[ -f "$build/matter_cn105.elf" ]]; then symbols=(--elf "$build/matter_cn105.elf"); fi
+symbols=(--elf "$build/matter_cn105.elf")
 cases=(reset damaged)
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -19,7 +18,7 @@ while [[ $# -gt 0 ]]; do
             # The generic CI ELF does not match either release binary.
             symbols=()
             shift 2 ;;
-        --timeout-test) [[ -f "$build/matter_cn105.elf" ]] || exit 2; cases+=(timeout) ;;
+        --timeout-test) cases+=(timeout) ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift

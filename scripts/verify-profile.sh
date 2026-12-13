@@ -28,6 +28,9 @@ mkdir "$kit"
 kit=$(realpath "$kit")
 unzip -q "$assets/$profile-usb.zip" -d "$kit"
 cmp "$assets/$profile.bin" "$kit/matter_cn105.bin"
+if [[ $target != esp32c2 && $target != esp32c61 ]]; then
+    test -s "$kit/matter_cn105.elf"
+fi
 grep -Fxq "#define CONFIG_IDF_TARGET \"$target\"" "$kit/config/sdkconfig.h"
 grep -Fxq "#define CONFIG_DEVICE_PRODUCT_ID $pid" "$kit/config/sdkconfig.h"
 (cd "$work"; "$root/fw" factory "$kit" "$version"; cmp flash_args "$kit/flash_args"; cmp otadata.bin "$kit/otadata.bin")

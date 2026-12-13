@@ -25,6 +25,15 @@ mkdir -p "$kit"/{bootloader/config,config,partition_table}
 cp "$build/bootloader/bootloader.bin" "$kit/bootloader/"
 cp "$build/partition_table/partition-table.bin" "$kit/partition_table/"
 cp "$build/matter_cn105.bin" "$kit/"
+# esp-emu needs the linked sections and symbols for Bluetooth initialization.
+if [[ $target != esp32c2 && $target != esp32c61 ]]; then
+    objcopy=$(sed -n 's/^CMAKE_OBJCOPY:FILEPATH=//p' "$build/CMakeCache.txt")
+    "$objcopy" --strip-debug "$build/matter_cn105.elf" "$kit/matter_cn105.elf"
+    if LC_ALL=C grep -aEq '/Users/|/home/|/private/var/|build-private/' "$kit/matter_cn105.elf"; then
+        echo "Local path in release ELF" >&2
+        exit 1
+    fi
+fi
 for f in config/sdkconfig.h bootloader/config/sdkconfig.h; do
     grep -E '^#define CONFIG_(IDF_TARGET|BOOTLOADER_OFFSET_IN_FLASH|PARTITION_TABLE_OFFSET|BOOTLOADER_APP_ROLLBACK_ENABLE|ESPTOOLPY_FLASHSIZE_[48]MB|CN105_UART_(RX|TX)_PIN|DEVICE_PRODUCT_ID) ' "$build/$f" > "$kit/$f"
 done

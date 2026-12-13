@@ -22,7 +22,7 @@ partition table even if a development build fits on your board.
 ## First installation
 
 Use the matching **-usb.zip** on a blank board with the adapter disconnected.
-It writes the bootloader, partition table, two identical app copies and valid
+Actions uses the stripped ELF file for simulation. USB installation writes the bootloader, partition table, two identical app copies and valid
 OTA metadata. This replaces both slots. Back up any existing installation
 before changing layouts. Do not use this kit for a routine OTA update.
 
