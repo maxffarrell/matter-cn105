@@ -28,7 +28,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci --ignore-scripts
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           title: Version Packages
           version: npm run version:release
