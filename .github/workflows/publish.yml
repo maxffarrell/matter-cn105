@@ -1,0 +1,192 @@
+name: Publish firmware
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Retry publication of a merged Version Packages PR on main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-firmware
+  cancel-in-progress: false
+
+env:
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+  FIRMWARE_PUBLIC_KEY: ${{ vars.FIRMWARE_PUBLIC_KEY }}
+
+jobs:
+  plan:
+    permissions:
+      contents: read
+      pull-requests: read
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.plan.outputs.ready }}
+      boards: ${{ steps.plan.outputs.boards }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-plan.sh
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.plan.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare verification key
+        run: |
+          printf '%s\n' "$FIRMWARE_PUBLIC_KEY" > build-key.pem
+          scripts/pq-ota.sh --openssl "$(scripts/ci-openssl.sh)" public-key build-key.pem build-key.bin
+      - uses: ./.github/actions/idf-build
+        with:
+          profile: ${{ matrix.board }}
+          production: true
+          build: build-release
+          command: |
+            scripts/build-profile.sh "${{ matrix.board }}" /project/build-key.bin build-release
+            scripts/stage-profile.sh "${{ matrix.board }}"
+      - name: Check dependency lock and both OTA slots
+        run: |
+          diff -u <(git show HEAD:dependencies.lock | grep -v '^target:') <(grep -v '^target:' dependencies.lock)
+          "$PWD/scripts/fw" factory build-release "$(scripts/ota-release.sh --print-version)"
+      - uses: ./.github/actions/rollback
+        if: matrix.board != 'esp32c2-wifi' && matrix.board != 'esp32c61-wifi'
+        with:
+          build: build-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.board }}
+          path: staged/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    environment: firmware-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: staged
+      - name: Validate staged inputs
+        run: |
+          echo "OPENSSL_CLI=$(scripts/ci-openssl.sh)" >> "$GITHUB_ENV"
+          (cd staged/notices && zip -qXr ../../third-party-notices.zip .)
+          for board in $(scripts/ota-release.sh --list-boards | jq -r '.[]'); do
+            build="staged/$board/build-release"
+            sed -i "s|^MATTER_CN105_OTA_PQ_PUBLIC_KEY:FILEPATH=/project/build-key.bin$|MATTER_CN105_OTA_PQ_PUBLIC_KEY:FILEPATH=$PWD/build-key.bin|" "$build/CMakeCache.txt"
+            grep -Fxq "MATTER_CN105_OTA_PQ_PUBLIC_KEY:FILEPATH=$PWD/build-key.bin" "$build/CMakeCache.txt"
+            scripts/fw factory "$build" "$(scripts/ota-release.sh --print-version)"
+          done
+      - name: Check enrolled key and main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' "$FIRMWARE_PUBLIC_KEY" > build-key.pem
+          scripts/pq-ota.sh --openssl "$OPENSSL_CLI" public-key build-key.pem build-key.bin
+          if [[ $PUBLISH == true ]]; then
+            for i in {1..60}; do
+              if scripts/check-release-runs.sh; then exit 0; fi
+              sleep 15
+            done
+            exit 1
+          fi
+      - name: Verify signer and sign only for publication
+        env:
+          OTA_SIGNER_PEM: ${{ secrets.OTA_SIGNER_PEM }}
+          OTA_SIGNER_PASSWORD: ${{ secrets.OTA_SIGNER_PASSWORD }}
+        run: scripts/hosted-sign.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PUBLISH == 'true'
+        with:
+          name: signed-assets
+          path: assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    needs: [plan, sign]
+    if: github.event_name == 'push' || inputs.publish
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-assets
+          path: assets
+      - name: Upload signed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          scripts/check-release-runs.sh
+          awk -v title="## ${TAG#v}" '/^## / {if (found) exit; found=($0==title); next} found {print}' CHANGELOG.md > notes.md
+          test -s notes.md
+          echo "[Installation, flash sizes and wiring](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/firmware.md). C2 and C61 are experimental. Validation uses simulation." >> notes.md
+          if gh release view "$TAG" --json isDraft,targetCommitish >draft.json; then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha' draft.json
+            gh release upload "$TAG" assets/* --clobber
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft --title "Matter CN105 $TAG" --notes-file notes.md assets/*
+          fi
+          (cd assets; sha256sum * | LC_ALL=C sort) > expected
+          gh release view "$TAG" --json assets --jq '.assets[] | (.digest|sub("^sha256:";""))+"  "+.name' | LC_ALL=C sort > actual
+          diff -u expected actual
+
+  verify:
+    needs: draft
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/github-ota.yml
+    with:
+      verify_release_draft: true
+
+  publish:
+    needs: [plan, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish only the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$TAG" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
+          gh release edit "$TAG" --draft=false --prerelease=false --latest

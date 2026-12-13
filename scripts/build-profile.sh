@@ -3,7 +3,7 @@
 set -euo pipefail
 profile=$1
 target=${profile%-*}
-scripts/ota-release.sh --list-boards | jq -e --arg p "$profile" 'index($p) != null' >/dev/null
+scripts/ota-release.sh --check-board "$profile"
 build=$3
 mkdir -p "$build"
 defaults="sdkconfig.defaults;sdkconfig.defaults.$target"

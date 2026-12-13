@@ -27,8 +27,13 @@ cp "$build/partition_table/partition-table.bin" "$kit/partition_table/"
 cp "$build/matter_cn105.bin" "$kit/"
 # esp-emu needs the linked sections and symbols for Bluetooth initialization.
 if [[ $target != esp32c2 && $target != esp32c61 ]]; then
-    objcopy=$(sed -n 's/^CMAKE_OBJCOPY:FILEPATH=//p' "$build/CMakeCache.txt")
-    "$objcopy" --strip-debug "$build/matter_cn105.elf" "$kit/matter_cn105.elf"
+    if [[ -f "$build/stripped.elf" ]]; then
+        cp "$build/stripped.elf" "$kit/matter_cn105.elf"
+    else
+        [[ -z ${GITHUB_ACTIONS:-} ]] || exit 1
+        objcopy=$(sed -n 's/^CMAKE_OBJCOPY:FILEPATH=//p' "$build/CMakeCache.txt")
+        "$objcopy" --strip-debug "$build/matter_cn105.elf" "$kit/matter_cn105.elf"
+    fi
     if LC_ALL=C grep -aEq '/Users/|/home/|/private/var/|build-private/' "$kit/matter_cn105.elf"; then
         echo "Local path in release ELF" >&2
         exit 1

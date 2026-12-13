@@ -20,7 +20,7 @@ runs:
     - shell: bash
       name: Require the full timeout test for untagged versions on main
       id: recovery
-      if: github.event_name == 'push'
+      if: github.event_name == 'push' && inputs.candidate == ''
       env:
         GH_TOKEN: ${{ github.token }}
       run: |

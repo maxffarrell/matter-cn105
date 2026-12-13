@@ -15,6 +15,7 @@ case ${1:-} in
     --print-version) echo "$version"; exit ;;
     --print-software-version) echo "$number"; exit ;;
     --print-build-version) echo "$version;$number"; exit ;;
+    --check-board) [[ " ${profiles[*]} " == *" $2 "* && $2 != *" "* ]]; exit ;;
     --list-boards) printf '%s\n' "${profiles[@]}" | jq -Rsc 'split("\n")[:-1]'; exit ;;
     --verify-board|--package-board)
         [[ $# == 4 && $3 == --build-dir ]] || fail 'Expected PROFILE --build-dir BUILD'

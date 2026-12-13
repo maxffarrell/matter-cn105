@@ -10,6 +10,9 @@ inputs:
   build:
     description: ESP-IDF output directory
     default: build
+  production:
+    description: Compile from source and never save release inputs to CI caches
+    default: 'false'
   rebuild:
     description: Always run ESP-IDF, even when an identical CI image exists
     default: 'false'
@@ -52,13 +55,13 @@ runs:
         } >> "$GITHUB_OUTPUT"
     # Only successful main pushes populate this cache, via the action's post-job step.
     - id: main-image
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.production != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-image
         key: ${{ steps.config.outputs.image }}
     - id: read-image
-      if: github.event_name != 'push' && inputs.rebuild != 'true'
+      if: inputs.production != 'true' && github.event_name != 'push' && inputs.rebuild != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-image
@@ -104,12 +107,12 @@ runs:
           "$SDK" \
           bash -euc 'ccache -z; trap "ccache -s" EXIT; bash -euc "$BUILD_COMMAND"'
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: steps.reuse.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+      if: inputs.production != 'true' && steps.reuse.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/idf-ccache
         key: ${{ steps.cache.outputs.cache-primary-key }}
     - name: Stage only the unsigned files needed by host checks and esp-emu
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.main-image.outputs.cache-hit != 'true'
+      if: inputs.production != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.main-image.outputs.cache-hit != 'true'
       shell: bash
       env:
         BUILD: ${{ inputs.build }}

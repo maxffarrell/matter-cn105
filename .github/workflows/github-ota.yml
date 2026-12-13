@@ -1,6 +1,11 @@
 name: Direct GitHub OTA
 
 on:
+  workflow_call:
+    inputs:
+      verify_release_draft:
+        type: boolean
+        required: true
   push:
     branches: [main]
   pull_request:
@@ -33,7 +38,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || (!inputs.verify_release_draft && !inputs.verify_published) || inputs.test_health_timeout
+    if: (!inputs.verify_release_draft && !inputs.verify_published) || inputs.test_health_timeout
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +84,7 @@ jobs:
           full: ${{ inputs.test_health_timeout || false }}
 
   verify-release-draft:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_release_draft
+    if: github.ref == 'refs/heads/main' && inputs.verify_release_draft
     # GitHub restricts draft releases to callers with push access.
     permissions:
       actions: read
@@ -137,7 +142,7 @@ jobs:
           previous: ${{ runner.temp }}/release-check/prior/esp32c3-wifi-cn105.bin
 
   signed-profiles:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.verify_release_draft || inputs.verify_published)
+    if: github.ref == 'refs/heads/main' && (inputs.verify_release_draft || inputs.verify_published)
     runs-on: ubuntu-latest
     environment: github-ota-release
     permissions:
