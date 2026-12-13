@@ -1,5 +1,11 @@
 # Matter CN105 changelog
 
+## 0.2.4
+
+### Patch Changes
+
+- eb92357: Publish signed firmware and two-slot USB kits for all eight profiles after the Version Packages PR merges. C2 and C61 are experimental. The combined Wi-Fi and Thread builds require 8 MiB of flash.
+
 ## 0.2.3
 
 ### Patch Changes
