@@ -30,9 +30,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          title: Version Packages
-          version: npm run version:release
-          commitMode: github-api
-          createGithubReleases: false
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+          pr-title: Version Packages
+          version-script: npm run version:release
+          # The signed firmware workflow owns both the tag and the GitHub release.
+          create-github-releases: false
+          push-git-tags: false
