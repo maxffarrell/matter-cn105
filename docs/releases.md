@@ -76,7 +76,12 @@ prerelease suffixes. Use GitHub's prerelease flag to label source previews.
 
 Run `scripts/ota-release.sh` in the activated ESP-IDF 6.1.1 environment,
 or dispatch **Firmware release** on `main`. The isolated C3 package is retained on manual private-repository runs.
-The separate board matrix publishes unsigned development artifacts for seven days. The manifest includes the
+The separate board matrix publishes unsigned development artifacts for seven days.
+On a version-only Version Packages merge, CI reuses the preceding main push only
+when every development board passed there. No new development images are
+uploaded in that case. Any other change or missing evidence runs the full matrix.
+Production builds and their rollback deadlines still run for every release.
+Run Firmware release manually to generate development images for the new version. The manifest includes the
 SHA-256 digest of the full `.ota` file in hex and Base64.
 
 This profile uses the Matter test identity `0xFFF1/0x8001` and disables the

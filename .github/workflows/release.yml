@@ -51,6 +51,7 @@ jobs:
           npm ci --ignore-scripts
           test/check-release-runs.sh
           test/release-plan.sh
+          test/reuse-development.sh
           scripts/ota-release.sh --print-version
       - name: Test CN105 protocol and session
         run: |
@@ -91,16 +92,37 @@ jobs:
   profiles:
     if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.draft_source_release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
+      reuse: ${{ steps.validation.outputs.reuse }}
       boards: ${{ steps.matrix.outputs.boards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - id: matrix
         run: echo "boards=$(scripts/ota-release.sh --list-boards)" >> "$GITHUB_OUTPUT"
 
+      - id: validation
+        name: Look for unchanged development profiles on the preceding main push
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if scripts/reuse-development.sh; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+            echo "Reusing all development checks from $BEFORE. No new bench images." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Running the full development matrix." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   board-versions:
+    if: needs.profiles.outputs.reuse != 'true'
     name: Build and verify ${{ matrix.profile }}
     needs: profiles
     env:
