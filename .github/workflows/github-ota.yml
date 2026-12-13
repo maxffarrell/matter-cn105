@@ -2,6 +2,10 @@ name: Direct GitHub OTA
 
 on:
   workflow_call:
+    outputs:
+      verified:
+        description: Both required draft verification jobs passed
+        value: ${{ jobs.verify-release-draft.outputs.rollback == 'success' && jobs.signed-profiles.outputs.rollback == 'success' }}
     inputs:
       verify_release_draft:
         type: boolean
@@ -84,6 +88,8 @@ jobs:
           full: ${{ inputs.test_health_timeout || false }}
 
   verify-release-draft:
+    outputs:
+      rollback: ${{ steps.rollback.outcome }}
     if: github.ref == 'refs/heads/main' && inputs.verify_release_draft
     # GitHub restricts draft releases to callers with push access.
     permissions:
@@ -133,7 +139,8 @@ jobs:
       - name: Restore the tested C3 bootloader and partition table
         uses: ./.github/actions/idf-build
         with: *direct-build
-      - name: Boot the signed candidate and roll back to the previous release
+      - id: rollback
+        name: Boot the signed candidate and roll back to the previous release
         timeout-minutes: 8
         uses: ./.github/actions/rollback
         with:
@@ -142,37 +149,45 @@ jobs:
           previous: ${{ runner.temp }}/release-check/prior/esp32c3-wifi-cn105.bin
 
   signed-profiles:
+    outputs:
+      rollback: ${{ steps.rollback.outcome }}
     if: github.ref == 'refs/heads/main' && (inputs.verify_release_draft || inputs.verify_published)
     runs-on: ubuntu-latest
     environment: github-ota-release
     permissions:
       contents: write # GitHub requires push access to read drafts.
-    strategy:
-      fail-fast: false
-      matrix:
-        board: [esp32-wifi, esp32c2-wifi, esp32c3-wifi, esp32c61-wifi, esp32s3-wifi, esp32c5-dual, esp32c6-dual, esp32h2-thread]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify signed USB and OTA assets
+      - name: Download all signed USB and OTA assets
         env:
-          BOARD: ${{ matrix.board }}
           GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(scripts/ota-release.sh --print-version)"
+          gh release download "$tag" --dir files --pattern 'esp32*-cn105*' \
+            --pattern 'ALL-SHA256SUMS*' --pattern SHA256SUMS --pattern ota-public.pem --pattern third-party-notices.zip
+      - name: Verify every release profile against the enrolled key
+        env:
           OTA_PUBLIC_KEY: ${{ vars.OTA_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          tag="v$(scripts/ota-release.sh --print-version)"
-          printf '%s\n' "$OTA_PUBLIC_KEY" > "$RUNNER_TEMP/enrolled.pem"
-          gh release download "$tag" --dir files --pattern "$BOARD-cn105*" \
-            --pattern 'ALL-SHA256SUMS*' --pattern ota-public.pem --pattern third-party-notices.zip
-          OPENSSL_CLI="$(scripts/ci-openssl.sh)" scripts/verify-profile.sh "$BOARD" files "$RUNNER_TEMP/enrolled.pem" kit
-      - name: Simulate rollback using the signed USB kit
-        if: matrix.board != 'esp32c2-wifi' && matrix.board != 'esp32c61-wifi'
+          key="$RUNNER_TEMP/enrolled.pem"
+          printf '%s\n' "$OTA_PUBLIC_KEY" > "$key"
+          OPENSSL_CLI="$(scripts/ci-openssl.sh)"
+          export OPENSSL_CLI
+          scripts/verify-release.sh files "$key" "$(scripts/ota-release.sh --print-software-version)"
+          scripts/ota-release.sh --list-boards | jq -er 'if length > 0 and length == (unique | length) then .[] else error("Invalid board list") end' > boards
+          mkdir kit
+          while read -r board; do
+            echo "::group::Verify $board"
+            scripts/verify-profile.sh "$board" files "$key" "kit/$board" </dev/null
+            echo "::endgroup::"
+          done < boards
+      - id: rollback
+        name: Simulate rollback using the signed USB kits
         uses: ./.github/actions/rollback
         with:
           build: kit
+          profiles: boards
           full: ${{ inputs.test_health_timeout }}
-      - name: Report experimental hardware
-        if: matrix.board == 'esp32c2-wifi' || matrix.board == 'esp32c61-wifi'
-        run: echo 'Experimental. No esp-emu target. Only signatures, images and layout verified.' >> "$GITHUB_STEP_SUMMARY"

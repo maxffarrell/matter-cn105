@@ -4,6 +4,9 @@ inputs:
   build:
     description: ESP-IDF build directory
     required: true
+  profiles:
+    description: File listing verified board kits under the build directory
+    default: ''
   full:
     description: Include the health deadline test
     default: 'false'
@@ -20,7 +23,7 @@ runs:
     - shell: bash
       name: Require the full timeout test for untagged versions on main
       id: recovery
-      if: github.event_name == 'push' && inputs.candidate == '' && inputs.build != 'kit'
+      if: github.event_name == 'push' && inputs.candidate == '' && inputs.profiles == ''
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -33,6 +36,7 @@ runs:
     - shell: bash
       name: Verify recovery in esp-emu
       env:
+        PROFILES: ${{ inputs.profiles }}
         BUILD_DIR: ${{ inputs.build }}
         CANDIDATE: ${{ inputs.candidate }}
         PREVIOUS: ${{ inputs.previous }}
@@ -50,4 +54,8 @@ runs:
           options+=(--images "$CANDIDATE" "$PREVIOUS")
         fi
         if [[ "$TEST_HEALTH_TIMEOUT" == true ]]; then options+=(--timeout-test); fi
-        test/boot-rollback.sh "$BUILD_DIR" --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        command=(test/boot-rollback.sh "$BUILD_DIR")
+        if [[ -n "$PROFILES" ]]; then
+          command=(test/signed-rollback.sh "$BUILD_DIR" "$PROFILES")
+        fi
+        "${command[@]}" --emulator "$RUNNER_TEMP/esp-emu" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

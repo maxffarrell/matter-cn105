@@ -190,9 +190,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERIFIED: ${{ needs.verify.outputs.verified }}
           INVENTORY: ${{ needs.draft.outputs.inventory }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
+          test "$VERIFIED" = true
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release view "$TAG" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
           gh release view "$TAG" --json assets --jq '.assets[] | (.digest|sub("^sha256:";""))+"  "+.name' | LC_ALL=C sort > actual

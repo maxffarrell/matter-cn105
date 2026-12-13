@@ -57,10 +57,10 @@ check_slots() {
     control "read-region $metadata 8192 slots.bin"
     "$fw" slots slots.bin "$1"
 }
+port=${ROLLBACK_PORT:-$((24000 + RANDOM))}
 for mode in "${cases[@]}"; do
     "$fw" trial "$build" "$mode" ${images[@]+"${images[@]}"} >offsets
     read -r chip metadata trial fallback <offsets
-    port=$((24000 + RANDOM))
     "$emulator" --chip "$chip" --firmware flash.bin ${symbols[@]+"${symbols[@]}"} \
         --control-tcp "127.0.0.1:$port" --net user --timeout 480 >boot.log 2>&1 &
     pid=$!
@@ -82,4 +82,5 @@ for mode in "${cases[@]}"; do
         echo "$mode: booted $trial PENDING, then $fallback VALID. Trial ABORTED."
     fi
     cleanup
+    port=$((port + 1))
 done

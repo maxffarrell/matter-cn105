@@ -8,8 +8,8 @@
 
 Actions builds all eight release profiles in parallel with the public key.
 The separate signer requires successful main CI at the exact merge commit.
-The draft verification jobs check the signed downloads, run simulations on
-six supported targets and test C3 against the previous release. Publication
+One job verifies all eight signed kits and runs six simulations concurrently.
+A second job tests C3 against the previous release. Both must pass. Publication
 stops if main advances or the uploaded inventory changes. A successful run
 marks the release latest, enabling automatic delivery to enrolled Wi-Fi
 controllers. C2 and C61 receive static checks only.
