@@ -101,8 +101,13 @@ board defaults trigger a fresh build. Each profile has its own 400 MB
 compiler cache, so C6 changes leave other boards' caches alone. Only main
 saves caches. A new toolchain or cache eviction can require a cold build.
 
-After a successful **Firmware release** push run on main, **Firmware cache
-cleanup** runs separately. For each profile it keeps the two newest compiler
+Production runs always build with ESP-IDF and verify the resulting images.
+They use a separate 300 MB compiler cache per board. The signing job does
+not restore caches. Publication retries repeat the full timeout test.
+
+After a successful **Firmware release** push or **Publish firmware** run on
+main, **Firmware cache cleanup** keeps the newest production compiler cache
+for each board. For each development profile it keeps the two newest compiler
 caches and the two newest unsigned images, plus the most recently used entry
 of each type if older. It leaves artifacts, npm caches and other branches
 alone. To preview removals, run **Firmware cache cleanup** on main with

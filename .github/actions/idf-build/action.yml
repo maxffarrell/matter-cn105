@@ -11,7 +11,7 @@ inputs:
     description: ESP-IDF output directory
     default: build
   production:
-    description: Compile from source and never save release inputs to CI caches
+    description: Always build with ESP-IDF using a separate compiler cache, never a cached firmware image
     default: 'false'
   rebuild:
     description: Always run ESP-IDF, even when an identical CI image exists
@@ -22,6 +22,7 @@ runs:
     - id: config
       shell: bash
       env:
+        PRODUCTION: ${{ inputs.production }}
         PROFILE: ${{ inputs.profile }}
         BUILD_COMMAND: ${{ inputs.command }}
         SDK: espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
@@ -33,6 +34,11 @@ runs:
           esp32c3-wifi-bench) defaults+=(sdkconfig.defaults.ota-bench) ;;
           esp32c3-wifi-direct) defaults+=(sdkconfig.defaults.{c3-release,github-ota,c3-recovery}) ;;
         esac
+        if [[ "$PRODUCTION" == true ]]; then
+          defaults+=(scripts/build-profile.sh sdkconfig.defaults.c3-recovery)
+          if [[ "$PROFILE" != esp32h2-thread ]]; then defaults+=(sdkconfig.defaults.github-ota); fi
+          if [[ "$PROFILE" == *-dual ]]; then defaults+=(sdkconfig.defaults.dual-release); fi
+        fi
         # Only this profile's defaults enter its key. ccache validates source and header changes.
         digest=$({
           printf '%s\n' "$SDK" "$BUILD_COMMAND"
@@ -81,8 +87,15 @@ runs:
           echo "Rechecking unsigned CI image from $(cat ci-image/files/ci-commit)" >> "$GITHUB_STEP_SUMMARY"
           echo "hit=true" >> "$GITHUB_OUTPUT"
         fi
+    # Only public inputs are available here. Save objects after board checks pass.
+    - name: Cache production compiler objects
+      if: inputs.production == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/idf-ccache
+        key: idf-${{ runner.arch }}-${{ inputs.profile }}-production/${{ steps.config.outputs.digest }}
     - id: cache
-      if: steps.reuse.outputs.hit != 'true'
+      if: inputs.production != 'true' && steps.reuse.outputs.hit != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/idf-ccache
@@ -94,6 +107,7 @@ runs:
       if: steps.reuse.outputs.hit != 'true'
       env:
         BUILD_COMMAND: ${{ inputs.command }}
+        CCACHE_MAXSIZE: ${{ inputs.production == 'true' && '300M' || '400M' }}
         SDK: ${{ steps.config.outputs.sdk }}
         TARGET: ${{ steps.config.outputs.target }}
         DEFAULTS: ${{ steps.config.outputs.defaults }}
@@ -102,7 +116,7 @@ runs:
         docker run --rm --volume "$PWD:/project" --workdir /project \
           --volume "$RUNNER_TEMP/idf-ccache:/ccache" \
           -e TARGET -e DEFAULTS -e BUILD_COMMAND -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/ccache \
-          -e CCACHE_MAXSIZE=400M -e CCACHE_UMASK=0022 -e CCACHE_COMPILERCHECK=content \
+          -e CCACHE_MAXSIZE -e CCACHE_UMASK=0022 -e CCACHE_COMPILERCHECK=content \
           -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/project \
           "$SDK" \
           bash -euc 'ccache -z; trap "ccache -s" EXIT; bash -euc "$BUILD_COMMAND"'

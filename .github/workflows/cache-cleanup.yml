@@ -2,7 +2,7 @@ name: Firmware cache cleanup
 
 on:
   workflow_run:
-    workflows: ["Firmware release"]
+    workflows: ["Firmware release", "Publish firmware"]
     branches: [main]
     types: [completed]
   workflow_dispatch:
@@ -24,12 +24,12 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+       ((github.event.workflow_run.event == 'push' || github.event.workflow_run.name == 'Publish firmware') && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # No checkout or execution of code from the triggering run.
-      - name: Retain the two newest caches and the most recently used per profile and cache type
+      - name: Keep one production compiler cache per board and recent development caches
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run || false }}
@@ -44,9 +44,13 @@ jobs:
             | unique_by(.id)
             | group_by(.key | split("/")[0])
             | map(
-                (max_by([.last_accessed_at, .created_at, .id]).id) as $warm
-                | sort_by(.created_at, .id) | reverse | .[2:]
-                | map(select(.id != $warm))
+                if (.[0].key | split("/")[0] | endswith("-production")) then
+                  sort_by(.created_at, .id) | reverse | .[1:]
+                else
+                  (max_by([.last_accessed_at, .created_at, .id]).id) as $warm
+                  | sort_by(.created_at, .id) | reverse | .[2:]
+                  | map(select(.id != $warm))
+                end
               )
             | add // []
           ' > "$plan"
