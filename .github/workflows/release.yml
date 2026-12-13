@@ -50,6 +50,7 @@ jobs:
           JS
           npm ci --ignore-scripts
           test/check-release-runs.sh
+          test/release-plan.sh
           scripts/ota-release.sh --print-version
       - name: Test CN105 protocol and session
         run: |
@@ -138,9 +139,9 @@ jobs:
           build: build
           full: ${{ inputs.test_health_timeout || false }}
 
-      - name: Record hardware-only coverage
+      - name: Record experimental coverage
         if: matrix.profile == 'esp32c2-wifi' || matrix.profile == 'esp32c61-wifi'
-        run: echo "No emulator support. Require physical rollback validation before distribution." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "No emulator support. Experimental profile with static checks only." >> "$GITHUB_STEP_SUMMARY"
       - name: Save unsigned development images
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

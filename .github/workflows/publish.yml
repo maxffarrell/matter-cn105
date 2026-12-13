@@ -133,6 +133,8 @@ jobs:
           retention-days: 1
 
   draft:
+    outputs:
+      inventory: ${{ steps.upload.outputs.inventory }}
     needs: [plan, sign]
     if: github.event_name == 'push' || inputs.publish
     permissions:
@@ -148,6 +150,7 @@ jobs:
           name: signed-assets
           path: assets
       - name: Upload signed draft
+        id: upload
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
@@ -165,6 +168,7 @@ jobs:
           (cd assets; sha256sum * | LC_ALL=C sort) > expected
           gh release view "$TAG" --json assets --jq '.assets[] | (.digest|sub("^sha256:";""))+"  "+.name' | LC_ALL=C sort > actual
           diff -u expected actual
+          echo "inventory=$(sha256sum expected | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: draft
@@ -176,7 +180,7 @@ jobs:
       verify_release_draft: true
 
   publish:
-    needs: [plan, verify]
+    needs: [plan, draft, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,8 +189,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          INVENTORY: ${{ needs.draft.outputs.inventory }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release view "$TAG" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
+          gh release view "$TAG" --json assets --jq '.assets[] | (.digest|sub("^sha256:";""))+"  "+.name' | LC_ALL=C sort > actual
+          test "$(sha256sum actual | cut -d' ' -f1)" = "$INVENTORY"
           gh release edit "$TAG" --draft=false --prerelease=false --latest

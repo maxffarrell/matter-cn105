@@ -1,5 +1,35 @@
 # Releases and Matter OTA
 
+## Publish from Version Packages
+
+1. Add a changeset with `npm run changeset` and merge the change into `main`.
+2. Review the generated **Version Packages** PR. Leave the title and `changeset-release/main` branch unchanged. If GitHub asks for approval to run checks on the bot PR, review the diff and approve the checks.
+3. Merge that PR to start [Publish firmware](https://github.com/maxffarrell/matter-cn105/actions/workflows/publish.yml). Keep main on the merge commit until publication completes.
+
+Actions builds all eight release profiles in parallel with the public key.
+The separate signer requires successful main CI at the exact merge commit.
+The draft verification jobs check the signed downloads, run simulations on
+six supported targets and test C3 against the previous release. Publication
+stops if main advances or the uploaded inventory changes. A successful run
+marks the release latest, enabling automatic delivery to enrolled Wi-Fi
+controllers. C2 and C61 receive static checks only.
+
+**Rehearse** by running Publish firmware manually on main with the retry
+option off. It builds and simulates the release profiles and signs a fixed
+test message. It never signs firmware or creates a release. To retry after
+a failure, rerun the failed jobs or select the retry option while the version
+merge is still the head of main. Published tags cannot be overwritten.
+
+### Signing access
+
+The repository variable `FIRMWARE_PUBLIC_KEY` and the verification
+environment's `OTA_PUBLIC_KEY` contain the same public PEM. Only the
+`firmware-signing` environment holds `OTA_SIGNER_PEM` (encrypted) and
+`OTA_SIGNER_PASSWORD`. Restrict it to the main branch. Both secrets are
+available together during signing. Treat changes to workflows, signing
+scripts and main branch write access as changes to signing authority.
+Keep an independent offline backup. No local machine is needed to release.
+
 ## Host tools
 
 Use Bash, a native C++17 compiler, jq and OpenSSL development headers.
@@ -7,7 +37,7 @@ On macOS install Homebrew openssl@3 and jq. On Ubuntu use g++, libssl-dev
 and jq. Signing and signature verification require OpenSSL 3.5 or newer.
 The scripts compile the native helper in `build-tools` on first use.
 
-## Reuse the checks on main
+## Manual fallback
 
 Wait for **Firmware release** and **Direct GitHub OTA** to pass on the
 push to `main`. Draft creation and signed draft verification check both
@@ -16,7 +46,7 @@ the draft step. For an untagged version the push checks include the full
 health timeout and [rollback simulation](recovery.md) on every emulated
 profile. Rerun failed push checks if needed.
 
-With those checks complete, create the draft, sign offline and upload the assets as described below, and run verification separately.
+For a manual release only, create the draft, sign offline and upload the assets as described below, and run verification separately.
 
 ```sh
 gh workflow run release.yml --ref main -f draft_source_release=true
@@ -25,11 +55,10 @@ gh workflow run github-ota.yml --ref main -f verify_release_draft=true
 ```
 
 Leave the draft options off to run tests. Select **Rebuild with ESP-IDF**
-to bypass unsigned image reuse. Release signing always uses a separate
-offline build. Selecting the five-minute
+to bypass unsigned image reuse. Manual signing uses a separate offline build. Selecting the five-minute
 timeout test runs the full simulation on the selected workflow's emulated profiles.
 
-## Cut a source release
+## Optional source-only release
 
 1. Use Node 26 and run `npm ci`. Add a changeset with `npm run changeset` for each change intended for release.
 2. On a branch from current `main`, run `npm run version:release`. Open a PR with the updated package version and changelog. Review the release notes and wait for the firmware and host checks to pass before merging.
