@@ -15,8 +15,12 @@ on:
         description: Also withhold health signals through the five-minute rollback deadline
         type: boolean
         default: false
+      verify_published:
+        description: Recheck all signed board assets on the published version
+        type: boolean
+        default: false
       verify_release_draft:
-        description: Verify the signed ESP32-C3 assets on the current Changesets release draft
+        description: Verify all signed board assets on the current Changesets release draft
         type: boolean
         default: false
 
@@ -29,7 +33,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || !inputs.verify_release_draft || inputs.test_health_timeout
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || (!inputs.verify_release_draft && !inputs.verify_published) || inputs.test_health_timeout
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,3 +135,38 @@ jobs:
           build: build-direct-ci
           candidate: ${{ runner.temp }}/release-check/files/esp32c3-wifi-cn105.bin
           previous: ${{ runner.temp }}/release-check/prior/esp32c3-wifi-cn105.bin
+
+  signed-profiles:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.verify_release_draft || inputs.verify_published)
+    runs-on: ubuntu-latest
+    environment: github-ota-release
+    permissions:
+      contents: write # GitHub requires push access to read drafts.
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [esp32-wifi, esp32c2-wifi, esp32c3-wifi, esp32c61-wifi, esp32s3-wifi, esp32c5-dual, esp32c6-dual, esp32h2-thread]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify signed USB and OTA assets
+        env:
+          BOARD: ${{ matrix.board }}
+          GH_TOKEN: ${{ github.token }}
+          OTA_PUBLIC_KEY: ${{ vars.OTA_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          tag="v$(scripts/ota-release.sh --print-version)"
+          printf '%s\n' "$OTA_PUBLIC_KEY" > "$RUNNER_TEMP/enrolled.pem"
+          gh release download "$tag" --dir files --pattern "$BOARD-cn105*" \
+            --pattern 'ALL-SHA256SUMS*' --pattern ota-public.pem --pattern third-party-notices.zip
+          OPENSSL_CLI="$(scripts/ci-openssl.sh)" scripts/verify-profile.sh "$BOARD" files "$RUNNER_TEMP/enrolled.pem" kit
+      - name: Simulate rollback using the signed USB kit
+        if: matrix.board != 'esp32c2-wifi' && matrix.board != 'esp32c61-wifi'
+        uses: ./.github/actions/rollback
+        with:
+          build: kit
+      - name: Report experimental hardware
+        if: matrix.board == 'esp32c2-wifi' || matrix.board == 'esp32c61-wifi'
+        run: echo 'Experimental. No esp-emu target. Only signatures, images and layout verified.' >> "$GITHUB_STEP_SUMMARY"

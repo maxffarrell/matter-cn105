@@ -21,6 +21,8 @@
 
 ## Choose a board and network
 
+For prebuilt downloads, use the [signed firmware table](firmware.md). The following settings apply to development builds.
+
 | Board | Network | Build profile |
 | --- | --- | --- |
 | ESP32 | Wi-Fi | `esp32-wifi` |

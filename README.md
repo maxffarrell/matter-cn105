@@ -14,7 +14,7 @@ The controller reads settings back from the indoor unit, so changes made with th
 
 ## Get connected
 
-You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to your board, and a Matter controller. The published firmware targets **ESP32-C3 over Wi-Fi**. The [eight development builds](docs/setup.md#choose-a-board-and-network) include Wi-Fi, Thread and combined Wi-Fi + Thread options.
+You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to your board, and a Matter controller. [Choose your firmware](docs/firmware.md) for ESP32, C2, C3, C5, C6, C61, H2 or S3. C2 and C61 are experimental.
 
 1. [Set up the ESP32 over USB](docs/setup.md) with the adapter disconnected from the heat pump.
 2. In Apple Home, choose **Add Accessory** and enter the Matter setup code. This independent project uses Matter test credentials. You may see an uncertified accessory warning.
@@ -22,7 +22,7 @@ You’ll need a compatible Mitsubishi indoor unit, a CN105 adapter matched to yo
 
 ## Already installed?
 
-[See the latest release](https://github.com/maxffarrell/matter-cn105/releases/latest) for the supported board, wiring and update files. Controllers enrolled in the GitHub update channel check for signed firmware automatically. A new version must reconnect to Wi-Fi and the heat pump and retain a Matter fabric before it is confirmed.
+[See the latest release](https://github.com/maxffarrell/matter-cn105/releases/latest) for board-specific wiring and update files. Controllers enrolled in the GitHub update channel check for signed firmware automatically. A new version must reconnect to the network and the heat pump and retain a Matter fabric before it is confirmed.
 
 **Updating an older controller?** [Check the recovery slots](docs/recovery.md) first. An app update keeps the existing bootloader and partition table. [Matter OTA](docs/apple-home-testing.md) and [signed web uploads](docs/releases.md#manual-signed-recovery-upload) use different files.
 

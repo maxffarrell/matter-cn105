@@ -81,6 +81,8 @@ number=$(value CN105_BUILD_NUMBER:INTERNAL 2>/dev/null || value PROJECT_VER_NUMB
 vid=$(awk '$2=="CONFIG_DEVICE_VENDOR_ID"{print $3}' "$config")
 pid=$(awk '$2=="CONFIG_DEVICE_PRODUCT_ID"{print $3}' "$config")
 if grep -Fxq '#define CONFIG_APP_PROJECT_VER_FROM_CONFIG 1' "$config"; then fail 'Set the version in CMake'; fi
+target=$(awk '$2=="CONFIG_IDF_TARGET"{gsub(/"/,"",$3);print $3}' "$config")
+[[ $target =~ ^esp32[a-z0-9]*$ ]] || fail 'Missing ESP target'
 profile=
 if [[ $command == package-github || -n $migration ]]; then
     destination=$(value MATTER_CN105_GITHUB_OTA_PROFILE:STRING)
@@ -91,7 +93,12 @@ if [[ $command == package-github || $command == package-web ]]; then
        grep -Eq '^#define CONFIG_DEFAULT_WIFI_(SSID|PASSWORD) ".+"' "$config"; then
         fail 'Refusing to publish a personalized build'
     fi
-    if [[ $command == package-github ]]; then profile=$destination; else profile=esp32c3-web; fi
+    if [[ $command == package-github ]]; then
+        [[ $destination == "$target"-* ]] || fail 'Wrong profile for target'
+        profile=$destination
+    else
+        profile="$target-web"
+    fi
 fi
 "$openssl" pkey ${pass[@]+"${pass[@]}"} -in "$key" -pubout -outform DER -out public.der
 "$fw" key public.der

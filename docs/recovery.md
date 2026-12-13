@@ -10,14 +10,14 @@ flag in the new app cannot establish that the installed bootloader rolls back.
 
 Open [Firmware release](https://github.com/maxffarrell/matter-cn105/actions/workflows/release.yml)
 for all board profiles or [Direct GitHub OTA](https://github.com/maxffarrell/matter-cn105/actions/workflows/github-ota.yml)
-for the separate signed C3 configuration. Choose **Run workflow**, select the
+for the signed assets on all eight boards. Select **Recheck all signed board assets** to simulate the published kits. Choose **Run workflow**, select the
 branch and leave draft options off. Select the timeout option for the long test.
 
 | Profiles | Checks |
 | --- | --- |
 | All eight | App and bootloader chip, image hashes, rollback flags, boot offset, partition layout and space in both slots |
 | ESP32, C3, C5, C6, H2, S3 | Reset and damaged fallback in esp-emu, plus the release timeout |
-| C2, C61 | Physical rollback test required before distribution. esp-emu 1.5.0 lacks these targets. |
+| C2, C61 | Experimental. Static checks only. esp-emu 1.5.0 lacks these targets. |
 
 The standalone C3 transfer fixture (PID `0x8001`) has no CN105 connection
 and does not use the health deadline. It is separate from the eight profiles.

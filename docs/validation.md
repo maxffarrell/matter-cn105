@@ -1,6 +1,6 @@
 # Validation status
 
-## Board rollback checks, December 12, 2026
+## Development board rollback checks, December 12, 2026
 
 The [eight-board run](https://github.com/maxffarrell/matter-cn105/actions/runs/49006826184)
 at `41e1bc5` used ESP-IDF 6.1.1. All eight builds passed the image,
@@ -13,7 +13,7 @@ corrupted fallback, each trial remained unconfirmed. The separate
 [direct C3 run](https://github.com/maxffarrell/matter-cn105/actions/runs/49006828219)
 passed all three tests as well. Trials used synthetic flash with the same
 app in both slots. Physical rollback and an end-to-end transfer remain
-unverified. C2 and C61 require hardware tests before distribution.
+unverified. C2 and C61 are experimental and have no boot simulation.
 
 ## Public ESP32-C3 Wi-Fi release 0.2.1
 

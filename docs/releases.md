@@ -20,7 +20,7 @@ With those checks complete, create the draft, sign offline and upload the assets
 
 ```sh
 gh workflow run release.yml --ref main -f draft_source_release=true
-# After the draft exists and both assets are uploaded
+# After uploading all eight signed profiles
 gh workflow run github-ota.yml --ref main -f verify_release_draft=true
 ```
 
@@ -77,59 +77,41 @@ migration uses an app image and depends on the installed flash layout.
 
 ## Direct GitHub OTA
 
-This opt-in ESP32-C3 Wi-Fi profile checks GitHub Releases for two assets named
-`esp32c3-wifi-cn105.manifest` and `esp32c3-wifi-cn105.bin`. It verifies an
-ML-DSA-87 signature over the profile, vendor and product IDs, software
-version, image size, and SHA-512 digest. It verifies the downloaded image in the
-inactive slot before selecting it for boot. Apple Home commissioning and
-controls are still provided by Matter. This profile uses GitHub as its sole
-automatic firmware transport. The shared C3 release profile also enables manual signed web uploads.
+Each Wi-Fi or dual release downloads its own `<board>-cn105.manifest` and
+`<board>-cn105.bin`. The ML-DSA-87 signature binds the profile, vendor and
+product IDs, version, size and SHA-512 digest. The manual upload uses a
+separate chip-specific signing profile. H2 uses a full-image Matter OTA
+provider and PID `0x8010`. See [the release profiles](firmware.md).
 
-1. Build from the Changesets release commit using ESP-IDF 6.1.1, the intended
-   Wi-Fi and UART configuration, and the following defaults in order for the published hardware profile.
+Build from a clean checkout for each board using ESP-IDF 6.1.1. Give each
+checkout a separate managed component directory and a fresh build directory.
+Only the verification key belongs on build machines. For example, run the
+following in the corresponding checkout for each board returned by
+`scripts/ota-release.sh --list-boards`.
 
-   ```sh
-   idf.py -B build-release -D IDF_TARGET=esp32c3 -D SDKCONFIG=sdkconfig.release \
-     -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c3;sdkconfig.defaults.c3-release;sdkconfig.defaults.github-ota;sdkconfig.defaults.c3-recovery' \
-     -D PROJECT_VER="$(scripts/ota-release.sh --print-version)" \
-     -D PROJECT_VER_NUMBER="$(scripts/ota-release.sh --print-software-version)" \
-     -D MATTER_CN105_MANUFACTURER=Mitsubishi -D 'MATTER_CN105_MODEL=CN105 Controller' \
-     -D MATTER_CN105_OTA_PQ_PUBLIC_KEY=/path/to/verified-public.bin \
-     -D MATTER_CN105_GITHUB_OTA_REPO=maxffarrell/matter-cn105 \
-     -D MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105 build
-   ```
+```sh
+board=esp32c6-dual
+scripts/build-profile.sh "$board" /path/to/verified-public.bin "/path/to/builds/$board/build-release"
+```
 
-   The published profile uses GPIO 20 for RX and GPIO 21 for TX. Verify the
-   wiring and the key fingerprint against your enrollment records.
-   Pass `MATTER_CN105_GITHUB_OTA_REPO` as the public `owner/repo`, set
-   `MATTER_CN105_GITHUB_OTA_PROFILE=esp32c3-wifi-cn105`, and set
-   `MATTER_CN105_OTA_PQ_PUBLIC_KEY` to the raw ML-DSA-87 public key.
-   Set `PROJECT_VER` and `PROJECT_VER_NUMBER` using
-   `scripts/ota-release.sh --print-version` and
-   `scripts/ota-release.sh --print-software-version`.
-2. On the signing host, run `scripts/pq-ota.sh package-github BUILD_DIR SIGNING_KEY NEW_OUTPUT_DIR`.
-   Keep the release key offline. The packaging command checks the embedded
-   trust anchor, both OTA slot sizes, and the absence of custom commissioning
-   files, preset Wi-Fi credentials, and device-specific build labels.
-3. Upload the binary, manifest, signed web package, public key, third-party
-   notices and SHA256SUMS to the Changesets release draft. Set the
-   authenticated public PEM in the `OTA_PUBLIC_KEY` variable of the
-   `github-ota-release` GitHub environment. Run the **Direct GitHub OTA**
-   workflow with **Verify the signed ESP32-C3 assets** enabled. It checks
-   the draft and downloads the assets for verification using the Changesets
-   version and enrolled key. Both signed profiles must contain the same app.
-   Run `scripts/verify-release.sh ASSETS TRUSTED_PUBLIC_PEM SOFTWARE_VERSION`
-   locally with the numeric Matter version before uploading.
-4. Require successful **Direct GitHub OTA** draft verification. It checks
-   both signatures, boots the signed candidate with the latest stable
-   release in the other slot, forces a reset and tests a damaged fallback.
-   The main push already ran the five-minute timeout tests in parallel.
-   Reverify if any asset changes. After simulation passes, publish the verified draft
-   as a regular release and mark it latest. Devices check GitHub's
-   [latest-release asset URLs](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
-   A source-only release marked latest pauses automatic delivery until
-   a firmware release becomes latest. Enable immutable releases after
-   verifying the repository's release settings.
+On the offline signing host, verify the source revision and locked dependencies,
+prepare current license notices, and run the following with OpenSSL 3.5+.
+Supply the passphrase through a protected environment variable.
+
+```sh
+scripts/sign-release.sh /path/to/builds /secure/signer.pem /secure/public.pem third-party-notices.zip assets --passin env:CN105_SIGNER_PASSWORD
+gh release upload "v$(scripts/ota-release.sh --print-version)" assets/*
+```
+
+The command packages all eight profiles, signs the full inventory, and checks
+each USB kit against the corresponding signed app. Retain the C3 checksum list
+for older verification tools. Keep the signing key offline and transfer only
+the public assets to the upload host. Set the authenticated public PEM in
+`OTA_PUBLIC_KEY` in the `github-ota-release` environment. Run **Direct GitHub
+OTA** with **Verify all signed board assets**. All eight jobs must pass before
+publishing the draft as latest. Six jobs simulate reset and damaged fallback
+using the packaged bootloader and both slots. C3 also tests the prior stable
+release. Repeat verification after any change.
 
 For a pilot migrating from an enrolled ML-DSA-87 Matter OTA build, the
 existing signer can authorize a private one-off Matter package by passing its
@@ -151,7 +133,7 @@ product ID, and byte size of the signed image to the test executable.
 
 ## Manual signed recovery upload
 
-Enable `CONFIG_CN105_SIGNED_WEB_OTA` on a Wi-Fi ESP32-C3 build that
+Enable `CONFIG_CN105_SIGNED_WEB_OTA` on a networked build that
 already enables the dashboard, CN105 UART, bootloader rollback, and its
 enrolled ML-DSA-87 key. Install an endpoint-enabled build while an existing
 update path is available. The controller must be running a confirmed app slot

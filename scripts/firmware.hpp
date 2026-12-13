@@ -90,14 +90,18 @@ inline void check_image(View image) {
 }
 
 struct Target { const char *name; uint32_t offset; };
-inline Target check_bootloader(View boot, uint32_t chip, View boot_config, View app_config) {
+inline Target target_for(uint32_t chip) {
     static const std::map<uint32_t, Target> targets{
         {0, {"esp32", 0x1000}}, {5, {"esp32c3", 0}}, {9, {"esp32s3", 0}},
         {12, {"esp32c2", 0}}, {13, {"esp32c6", 0}}, {16, {"esp32h2", 0}},
         {20, {"esp32c61", 0}}, {23, {"esp32c5", 0x2000}}
     };
     require(targets.count(chip), "Unsupported recovery target");
-    const auto target = targets.at(chip);
+    return targets.at(chip);
+}
+
+inline Target check_bootloader(View boot, uint32_t chip, View boot_config, View app_config) {
+    const auto target = target_for(chip);
     check_image(boot);
     require(get(boot,12,2) == chip && boot.size() <= 0x8000 - target.offset,
             "Wrong bootloader chip or bootloader overlaps partition table");
@@ -126,7 +130,7 @@ struct Layout {
 };
 
 // Partition records and their trailing MD5 record use ESP-IDF's binary layout.
-inline Layout layout(View table) {
+inline Layout layout(View table, size_t flash_size = 4u << 20) {
     Layout result;
     std::map<Bytes, Slot> parts;
     bool checksum = false;
@@ -143,7 +147,7 @@ inline Layout layout(View table) {
         const unsigned type = get(entry, 2, 1), subtype = get(entry, 3, 1);
         const Slot slot{get(entry, 4), get(entry, 8)};
         require(slot.offset >= 0x9000 && slot.offset % 4096 == 0 && slot.size &&
-                uint64_t(slot.offset) + slot.size <= (4u << 20), "Invalid 4 MiB partition bounds");
+                uint64_t(slot.offset) + slot.size <= flash_size, "Invalid partition bounds");
         const auto label = entry.substr(12,16);
         const Bytes name(label.substr(0,label.find('\0')));
         for (const auto &part : parts) {
@@ -189,14 +193,18 @@ inline std::array<uint32_t, 2> sequences(View data, uint32_t first, uint32_t sec
 }
 
 inline void check_recovery(View flash, View bootloader, View active, View fallback) {
-    require(flash.size() == (4u << 20), "Expected two full 4 MiB flash reads");
-    require(!bootloader.empty() && get(bootloader,0,1)==0xe9 && bootloader.size() <= 0x8000 &&
-            flash.substr(0,bootloader.size()) == bootloader, "Bootloader differs from reference");
-    const auto parts = layout(flash.substr(0x8000,4096));
+    require(flash.size() == (4u << 20) || flash.size() == (8u << 20), "Expected full flash reads");
+    check_image(bootloader);
+    const auto chip = get(bootloader,12,2);
+    const auto target = target_for(chip);
+    require(bootloader.size() <= 0x8000 - target.offset &&
+            flash.substr(target.offset,bootloader.size()) == bootloader, "Bootloader differs from reference");
+    const auto parts = layout(flash.substr(0x8000,4096),flash.size());
     const auto seq = sequences(flash.substr(parts.metadata.offset,8192),2,2);
     unsigned index = (std::max(seq[0],seq[1])-1)%2;
     for (auto image : {active, fallback}) {
         check_image(image);
+        require(get(image,12,2) == chip, "Recovery image targets a different chip");
         const auto slot = parts.apps[index];
         require(image.size() <= slot.size && flash.substr(slot.offset,image.size()) == image,
                 "Slot differs from trusted reference");

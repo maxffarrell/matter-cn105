@@ -54,7 +54,7 @@ void record(Bytes &flash, size_t offset, uint32_t seq) {
 
 int main() try {
     check_board_configs();
-    const auto boot = reference(0), first = reference(1), second = reference(2);
+    const auto boot = reference(0,5), first = reference(1,5), second = reference(2,5);
     Bytes flash(4 << 20,char(0xff));
     Bytes table = partition(1,0,0x15000,8192,"otadata") + partition(0,16,0x20000,0x1e0000,"ota_0")
                 + partition(0,17,0x200000,0x1e0000,"ota_1");
@@ -72,6 +72,29 @@ int main() try {
         try {
             check_recovery(damaged,boot,first,second);
             throw std::logic_error("Accepted damaged flash");
+        } catch (const std::runtime_error &) {}
+    }
+    for (unsigned chip : {0,23}) {
+        Bytes wide(8 << 20,char(0xff));
+        auto wide_table = partition(1,0,0x15000,8192,"otadata") + partition(0,16,0x20000,0x3e0000,"ota_0")
+                        + partition(0,17,0x400000,0x3e0000,"ota_1");
+        wide_table += le(0xebeb,2) + Bytes(14,char(0xff)) + digest(wide_table,EVP_md5());
+        try {
+            layout(wide_table);
+            throw std::logic_error("Accepted 8 MiB layout on 4 MiB flash");
+        } catch (const std::runtime_error &) {}
+        const auto loader = reference(0,chip), app = reference(1,chip);
+        wide.replace(target_for(chip).offset,loader.size(),loader);
+        wide.replace(0x8000,wide_table.size(),wide_table);
+        wide.replace(0x20000,app.size(),app);
+        wide.replace(0x400000,app.size(),app);
+        record(wide,0x15000,3);
+        record(wide,0x16000,2);
+        check_recovery(wide,loader,app,app);
+        wide.replace(0x400000,first.size(),first);
+        try {
+            check_recovery(wide,loader,app,first);
+            throw std::logic_error("Accepted cross-chip fallback");
         } catch (const std::runtime_error &) {}
     }
     record(flash,0x16000,4);

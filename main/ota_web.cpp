@@ -16,7 +16,7 @@
 
 namespace app {
 namespace {
-constexpr char kProfile[] = "esp32c3-web";
+constexpr char kProfile[] = CONFIG_IDF_TARGET "-web";
 constexpr int64_t kUploadTimeoutUs = 90LL * 1000 * 1000;
 
 esp_err_t reject(httpd_req_t *request, const char *status, const char *message) {

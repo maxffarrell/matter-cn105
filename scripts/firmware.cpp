@@ -3,8 +3,13 @@
 using namespace fw;
 
 namespace {
+size_t flash_size(const fs::path &build) {
+    const auto config = read(build/"config/sdkconfig.h");
+    return config.find("#define CONFIG_ESPTOOLPY_FLASHSIZE_8MB 1\n") != Bytes::npos ? 8u << 20 : 4u << 20;
+}
+
 Layout built_layout(const fs::path &build) {
-    return layout(read(build / "partition_table/partition-table.bin"));
+    return layout(read(build / "partition_table/partition-table.bin"),flash_size(build));
 }
 
 Target check_build(const fs::path &build, View boot, uint32_t chip) {
@@ -25,7 +30,7 @@ void bench(const fs::path &build, const std::string &mode, const char *candidate
         require(get(fallback,12,2) == get(app,12,2) && fallback.size() <= parts.capacity() &&
                 fallback != app, "Expected a distinct, compatible previous image");
     }
-    Bytes flash(4 << 20,char(0xff));
+    Bytes flash(flash_size(build),char(0xff));
     flash.replace(target.offset,boot.size(),boot);
     const auto table = read(build/"partition_table/partition-table.bin");
     require(table.size() <= 4096, "Invalid partition table length");
@@ -34,10 +39,22 @@ void bench(const fs::path &build, const std::string &mode, const char *candidate
         const auto &image = i == 0 ? app : fallback;
         flash.replace(parts.apps[i].offset,image.size(),image);
         const Bytes sequence = le(3-i,4);
-        const Bytes row = sequence + Bytes(20,0) + le(i ? 2 : 0,4) + le(sequence_crc(sequence),4);
+        const Bytes row = sequence + Bytes(20,0) + le(i || mode == "factory" ? 2 : 0,4) + le(sequence_crc(sequence),4);
         flash.replace(parts.metadata.offset + i*4096,32,row);
     }
     if (mode == "damaged") flash.at(parts.apps[1].offset) ^= 1;
+    if (mode == "factory") {
+        check_recovery(flash,boot,app,app);
+        write("otadata.bin",flash.substr(parts.metadata.offset,8192));
+        std::ostringstream args;
+        args << "0x" << std::hex << target.offset << " bootloader/bootloader.bin\n"
+             << "0x8000 partition_table/partition-table.bin\n"
+             << "0x" << parts.apps[0].offset << " matter_cn105.bin\n"
+             << "0x" << parts.apps[1].offset << " matter_cn105.bin\n"
+             << "0x" << parts.metadata.offset << " otadata.bin\n";
+        write("flash_args",args.str());
+        return;
+    }
     write("flash.bin",flash);
     std::cout << target.name << " " << parts.metadata.offset << " 0x" << std::hex << parts.apps[0].offset
               << " 0x" << parts.apps[1].offset << '\n';
@@ -74,6 +91,10 @@ void check_key(View der) {
 // signature travel on the wire. The device supplies its own profile.
 void manifest(View image, uint32_t vendor, uint32_t product, uint32_t version, View profile) {
     check_image(image);
+    if (!profile.empty()) {
+        const Bytes prefix = Bytes(target_for(get(image,12,2)).name) + "-";
+        require(profile.substr(0,prefix.size()) == prefix, "Signing profile targets a different chip");
+    }
     const Bytes domain = profile.empty() ? "CN105-PQ-OTA-v1" : "CN105-GH-OTA-v1";
     const Bytes header = domain + '\0' + le(vendor,2) + le(product,2) + le(version,4)
         + le(image.size(),4) + digest(image,EVP_sha512());
@@ -94,6 +115,12 @@ int main(int argc, char **argv) try {
         const auto flash = read(argv[2]);
         require(flash == read(argv[3]), "Flash reads differ");
         check_recovery(flash,read(argv[4]),read(argv[5]),read(argv[6]));
+    } else if (cmd == "factory" && argc == 4) {
+        const auto app = read(fs::path(argv[2])/"matter_cn105.bin");
+        const auto label = View(app).substr(48,32);
+        require(get(app,32)==0xabcd5432 && label.substr(0,label.find('\0')) == argv[3],
+                "Wrong application version");
+        bench(argv[2],"factory",nullptr,nullptr);
     } else if (cmd == "trial" && (argc == 4 || argc == 6)) {
         bench(argv[2],argv[3],argc == 6 ? argv[4] : nullptr,argc == 6 ? argv[5] : nullptr);
     } else if (cmd == "slots" && argc == 4) {
