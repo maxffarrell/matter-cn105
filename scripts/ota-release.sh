@@ -64,8 +64,9 @@ linked() {
     grep -Eq "^[[:space:]]+0x0*[1-9a-f][0-9a-f]*[[:space:]]+.*$1" "$build/matter_cn105.map" ||
         fail "Missing linked symbol $1"
 }
-linked 'ElectricalPowerMeasurementCluster::ReadAttribute'
-linked 'ElectricalEnergyMeasurementCluster::ReadAttribute'
+# Xtensa linker maps retain the Itanium length prefix on ReadAttribute.
+linked 'ElectricalPowerMeasurementCluster(::|13)ReadAttribute'
+linked 'ElectricalEnergyMeasurementCluster(::|13)ReadAttribute'
 # Without a UART the compiler drops the entire publishing path.
 if ! grep -Fxq '#define CONFIG_CN105_UART_RX_PIN -1' "$config"; then
     linked 'NotifyCumulativeEnergyMeasured'
