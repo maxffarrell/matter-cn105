@@ -27,7 +27,7 @@ if(CONFIG_CN105_SIGNED_WEB_OTA)
 endif()
 
 idf_component_register(
-    SRCS "ota_recovery.cpp" "app_main.cpp" "app_matter.cpp" "cn105_uart.cpp" "device_name.cpp" ${status_sources}
+    SRCS "ota_recovery.cpp" "app_main.cpp" "app_matter.cpp" "matter_energy.cpp" "cn105_uart.cpp" "device_name.cpp" ${status_sources}
     INCLUDE_DIRS "."
     EMBED_TXTFILES ${status_assets}
     REQUIRES cn105_core nvs_flash esp_driver_uart esp_timer

@@ -110,6 +110,7 @@ void Session::tick(uint64_t now_ms) {
             poll_index_ = 0;
             if (state_.connected) {
                 state_.connected = false;
+                state_.input_power_w.reset();
                 notify();
             }
             next_action_ms_ = now_ms + kReconnectDelayMs;
@@ -155,6 +156,7 @@ void Session::handle_frame(const Frame &frame, uint64_t now_ms) {
                 } else {
                     queued_.reset();
                     state_.connected = false;
+                    state_.input_power_w.reset();
                     poll_index_ = 0;
                 }
             }

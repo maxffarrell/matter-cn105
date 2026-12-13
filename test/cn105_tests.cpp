@@ -1,4 +1,5 @@
 #include "../main/ota_health.hpp"
+#include "../main/energy.hpp"
 #include "cn105/protocol.hpp"
 #include "cn105/session.hpp"
 
@@ -116,6 +117,32 @@ struct SessionFixture {
         CHECK(session.state().connected && session.state().power == cn105::Power::Off);
     }
 };
+
+void test_energy() {
+    using namespace app::energy;
+    SessionFixture fixture;
+    auto &session = fixture.session;
+    const auto &state = session.state();
+    session.start(0);
+    fixture.connect(50);
+    CHECK(!active_power_mw(state) && !imported_energy_mwh(state));
+    fixture.receive(0x62, {0x06, 0, 0, 42, 1, 1, 244, 0, 123}, 400);
+    CHECK(active_power_mw(state) == 500000);
+    CHECK(imported_energy_mwh(state) == 12300000);
+    fixture.receive(0x62, {0x06, 0, 0, 42, 1, 255, 255, 255, 255}, 410);
+    CHECK(active_power_mw(state) == 65535000);
+    CHECK(imported_energy_mwh(state) == 6553500000LL);
+    fixture.receive(0x62, {0x06}, 420);
+    CHECK(active_power_mw(state) == 0 && imported_energy_mwh(state) == 0);
+    fixture.receive(0x62, {0x06, 0, 0, 0, 0, 0, 12, 0, 2}, 430);
+    CHECK(active_power_mw(state) == 12000); // Standby still draws power.
+    for (auto time : {600, 2100, 3600, 5100}) session.tick(time);
+    CHECK(!state.connected && !active_power_mw(state));
+    session.tick(7100);
+    fixture.connect(7150);
+    CHECK(!active_power_mw(state) && imported_energy_mwh(state) == 200000);
+    for (const auto &packet : fixture.writes) CHECK(packet[1] != 0x41);
+}
 
 void test_session() {
     SessionFixture fixture;
@@ -285,6 +312,7 @@ int main() {
     test_parser_and_decoding();
     test_unknown_values_do_not_overwrite();
     test_session();
+    test_energy();
     test_power_on_is_not_retried();
     test_queued_start_is_discarded_on_disconnect();
     if (failures) {

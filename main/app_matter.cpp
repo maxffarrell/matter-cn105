@@ -270,11 +270,13 @@ void publish_work(intptr_t context) {
     if (state->vane)
         update_attribute(kCustomClusterId, kVaneCodeAttr, esp_matter_nullable_uint8(static_cast<uint8_t>(*state->vane)));
 
+    energy::publish(thermostat_endpoint_id, *state);
     update_attribute(kCustomClusterId, kConnectedAttr, esp_matter_bool(state->connected));
     if (state->compressor_frequency_hz)
         update_attribute(kCustomClusterId, kCompressorAttr, esp_matter_nullable_uint16(*state->compressor_frequency_hz));
-    if (state->input_power_w)
-        update_attribute(kCustomClusterId, kPowerAttr, esp_matter_nullable_uint32(*state->input_power_w));
+    update_attribute(kCustomClusterId, kPowerAttr,
+                     state->connected && state->input_power_w ? esp_matter_nullable_uint32(*state->input_power_w)
+                                                               : esp_matter_nullable_uint32(nullable<uint32_t>()));
     if (state->energy_wh)
         update_attribute(kCustomClusterId, kEnergyAttr, esp_matter_nullable_uint64(*state->energy_wh));
     if (state->runtime_minutes)
@@ -310,6 +312,7 @@ esp_err_t matter_init() {
     endpoint_t *endpoint = endpoint::room_air_conditioner::create(node, &config, ENDPOINT_FLAG_NONE, nullptr);
     if (!endpoint) return ESP_FAIL;
     thermostat_endpoint_id = endpoint::get_id(endpoint);
+    if (energy::add(endpoint) != ESP_OK) return ESP_FAIL;
 
     cluster_t *thermostat = cluster::get(endpoint, Thermostat::Id);
     cluster::thermostat::attribute::create_thermostat_running_state(thermostat, 0);
@@ -358,6 +361,7 @@ esp_err_t matter_init() {
     const esp_err_t error = esp_matter::start(device_event);
     if (error == ESP_OK) {
         const auto label_result = chip::DeviceLayer::PlatformMgr().ScheduleWork([](intptr_t) {
+            energy::initialize_accuracy(thermostat_endpoint_id);
             char label[kDeviceNameCapacity];
             std::strcpy(label, device_name());
             auto value = esp_matter_char_str(label, std::strlen(label));

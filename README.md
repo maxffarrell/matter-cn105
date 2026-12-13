@@ -8,6 +8,7 @@ Control a Mitsubishi mini-split from Apple Home or another Matter app. An ESP32 
 
 - **Set the temperature** and switch between heating, cooling, auto, dry and fan modes. The controls you see depend on your Matter app.
 - **Adjust fan speed** while the unit is off without turning it on.
+- **Track electricity use.** Compatible Matter apps can show live power and cumulative energy when your indoor unit reports them. [How the readings work](docs/validation.md#electricity-use).
 - **Check the room from a browser.** The optional local dashboard shows room and target temperatures, operating state and any energy or diagnostic data your unit reports. Open the controller’s IP address or a name like `living-room.local`.
 
 The controller reads settings back from the indoor unit, so changes made with the handheld remote show up too.

@@ -127,3 +127,30 @@ Still to verify on hardware or with an external service:
 - Matter OTA signature and target/version rejection, secure boot, flash encryption, and production credentials.
 
 The separate C6 results above are historical. Follow the [current build instructions](setup.md#choose-a-board-and-network) for the combined image.
+
+## Electricity use
+
+The air-conditioner endpoint also advertises the Electrical Sensor device type.
+The original endpoint numbers and custom attributes are unchanged. Matter apps
+choose which readings to show.
+
+| Indoor unit report | Standard Matter attribute | Example |
+| --- | --- | --- |
+| Input power in watts | Electrical Power Measurement (0x0090), ActivePower | 500 W → 500,000 mW |
+| Consumption in 0.1 kWh steps | Electrical Energy Measurement (0x0091), CumulativeEnergyImported.energy | 12.3 kWh → 12,300,000 mWh |
+
+Readings start unavailable. A valid zero is displayed as zero, and standby
+power is reported even when the compressor is stopped. On disconnect the
+live power reading becomes unavailable. Energy keeps the last counter value
+until the unit supplies another reading. The firmware mirrors counter resets
+and rollover without inventing an offset or estimating usage from run time.
+
+These are model-dependent estimates. The accuracy metadata uses the full
+counter span because calibrated error limits are unknown. Compare with an
+independent meter before relying on the readings.
+
+A C3 emulator test registered both servers on endpoint 1 and passed a synthetic
+CN105 status frame through the decoder. The active power delegate and cumulative
+energy server returned the example values above. Disconnect cleared active power
+and retained the counter. This checks the firmware data path only. Readings
+on physical indoor units and display in controller apps remain unverified.

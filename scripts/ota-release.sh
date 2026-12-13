@@ -64,6 +64,9 @@ linked() {
     grep -Eq "^[[:space:]]+0x0*[1-9a-f][0-9a-f]*[[:space:]]+.*$1" "$build/matter_cn105.map" ||
         fail "Missing linked symbol $1"
 }
+linked 'ElectricalPowerMeasurementCluster::ReadAttribute'
+linked 'ElectricalEnergyMeasurementCluster::ReadAttribute'
+linked 'NotifyCumulativeEnergyMeasured'
 if [[ $network != thread ]]; then
     expect ENABLE_WIFI_STATION
     expect WIFI_NETWORK_COMMISSIONING_DRIVER
