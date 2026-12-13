@@ -3,6 +3,8 @@
 set -euo pipefail
 board=$1
 build=build-release
+# All production boards must retain the live CN105 to Matter reporting path.
+grep -Eq '^[[:space:]]+0x0*[1-9a-f][0-9a-f]*[[:space:]]+.*NotifyCumulativeEnergyMeasured' "$build/matter_cn105.map"
 out="staged/$board/$build"
 mkdir -p "$out"
 (cd "$build"; cp --parents matter_cn105.bin bootloader/bootloader.bin partition_table/partition-table.bin \

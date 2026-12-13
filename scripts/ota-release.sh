@@ -66,7 +66,10 @@ linked() {
 }
 linked 'ElectricalPowerMeasurementCluster::ReadAttribute'
 linked 'ElectricalEnergyMeasurementCluster::ReadAttribute'
-linked 'NotifyCumulativeEnergyMeasured'
+# Without a UART the compiler drops the entire publishing path.
+if ! grep -Fxq '#define CONFIG_CN105_UART_RX_PIN -1' "$config"; then
+    linked 'NotifyCumulativeEnergyMeasured'
+fi
 if [[ $network != thread ]]; then
     expect ENABLE_WIFI_STATION
     expect WIFI_NETWORK_COMMISSIONING_DRIVER
