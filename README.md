@@ -46,6 +46,6 @@ The [agent and contributor guide](AGENTS.md) maps the code and explains how to v
 
 ## License and credits
 
-Project-authored code is [Apache-2.0](LICENSE). Three unchanged headers from MitsubishiCN105ESPHome retain their [BSD 2-Clause license](components/cn105_core/vendor/MitsubishiCN105ESPHome/LICENSE) and copyright notices. See the [upstream revision and update instructions](components/cn105_core/vendor/MitsubishiCN105ESPHome/UPSTREAM.md). Protocol references include [SwiCago/HeatPump](https://github.com/SwiCago/HeatPump) and [Mitsubishi-UART](https://muart-group.github.io/).
+Project-authored code is [Apache-2.0](LICENSE). The pinned portable package from MitsubishiCN105ESPHome retain their [BSD 2-Clause license](components/cn105/LICENSE) and copyright notices. See the [upstream revision and update instructions](components/cn105/UPSTREAM.md). Protocol references include [SwiCago/HeatPump](https://github.com/SwiCago/HeatPump) and [Mitsubishi-UART](https://muart-group.github.io/).
 
 ESP-IDF, ESP-Matter and their managed components retain their own terms. When distributing firmware binaries, include the applicable licenses and required notices for the components included in that build.

@@ -29,6 +29,25 @@ inline uint8_t checksum(const uint8_t* bytes, int len) {
 }
 
 // ════════════════════════════════════════════════════════════════
+// PAC UART
+// ════════════════════════════════════════════════════════════════
+
+/// Build a complete CN105 frame: FC cmd 01 30 len payload... checksum.
+/// @return total frame size (len + 6). `frame_buffer` must hold at least len + 6 bytes.
+inline int build_frame(uint8_t cmd, uint8_t profile, const uint8_t* payload, uint8_t len, uint8_t* frame_buffer) {
+    frame_buffer[0] = 0xFC;
+    frame_buffer[1] = cmd;
+    frame_buffer[2] = 0x01;
+    frame_buffer[3] = profile;
+    frame_buffer[4] = len;
+    if (len > 0 && payload != nullptr) {
+        std::memcpy(&frame_buffer[5], payload, len);
+    }
+    frame_buffer[5 + len] = checksum(frame_buffer, 5 + len);
+    return len + 6;
+}
+
+// ════════════════════════════════════════════════════════════════
 // Temperature decoding / encoding
 // ════════════════════════════════════════════════════════════════
 
@@ -64,16 +83,21 @@ inline uint8_t encode_temperature_b(float temperature) {
 }
 
 /// Encode a remote temperature into the two-byte format used by SET remote temp packets.
-/// Byte 1 (encoding A legacy): round(temp * 2) - 17
+/// Byte 1 (encoding A legacy): round(temp * 2) - legacy_offset (17 by default; some units need 16)
 /// Byte 2 (encoding B):        round(temp * 2) + 128
 ///
 /// @param temperature  Remote temperature in °C.
 /// @param[out] enc_a   Output: encoding A byte for the remote temp packet.
 /// @param[out] enc_b   Output: encoding B byte for the remote temp packet.
-inline void encode_remote_temperature(float temperature, uint8_t& enc_a, uint8_t& enc_b) {
+/// @param legacy_offset Value subtracted from round(temp * 2) in the legacy byte (default 17).
+inline void encode_remote_temperature(float temperature, uint8_t& enc_a, uint8_t& enc_b,
+                                      int legacy_offset = 17) {
     float rounded = std::round(temperature * 2.0f);
-    enc_a = static_cast<uint8_t>(rounded - 17);
-    enc_b = static_cast<uint8_t>(rounded + 128);
+    // Clamp each byte to 0..255 before the cast: a float outside that range cast to uint8_t is
+    // undefined (70°C sent 12 = -58°C in encoding B). The legacy byte bottoms out at
+    // legacy_offset / 2 (8.5°C), encoding B tops out at 63.5°C; the other byte keeps its value.
+    enc_a = static_cast<uint8_t>(std::clamp(rounded - static_cast<float>(legacy_offset), 0.0f, 255.0f));
+    enc_b = static_cast<uint8_t>(std::clamp(rounded + 128, 0.0f, 255.0f));
 }
 
 /// Decode an MSZ-A24NA setpoint byte (data[5]) into °C.
@@ -279,6 +303,254 @@ inline bool vane_disagrees_within_grace(
 /// Check if data[11]=0x80 indicates unused temperature slot.
 inline bool is_temp_byte_unused(uint8_t data11) {
     return data11 == 0x80;
+}
+
+/// Whether the Home Assistant heartbeat requirement is currently satisfied.
+/// Unsigned subtraction keeps this correct across millis() rollover.
+inline bool is_ha_heartbeat_fresh(uint32_t last_heartbeat_ms, uint32_t now_ms, uint32_t timeout_ms) {
+    return (timeout_ms == UINT32_MAX) || ((now_ms - last_heartbeat_ms) < timeout_ms);
+}
+
+/// Latch a staleness verdict so that it cannot revert by itself.
+///
+/// An age computed as `now - then` is correct across millis() rollover, but only for ages below
+/// 2^32 ms (about 49.7 days). A timestamp that nobody refreshed would look recent again after that.
+/// The owner therefore evaluates the age on every loop pass and latches the first "stale" verdict
+/// with this function. Only a new timestamp (a heartbeat, a reply) clears the latch.
+inline bool latch_stale(bool already_stale, bool fresh_by_age) {
+    return already_stale || !fresh_by_age;
+}
+
+/// True when something stamped at `then_ms` is more than `max_age_ms` old.
+/// Unsigned subtraction keeps the age correct across millis() rollover.
+inline bool is_older_than(uint32_t then_ms, uint32_t now_ms, uint32_t max_age_ms) {
+    return (now_ms - then_ms) > max_age_ms;
+}
+
+/// Remote temperature to send to the heat pump during PAC passthrough.
+///   - Home Assistant's value while it is set (> 0).
+///   - Otherwise the controller's last value, if it is set and no older than `max_age_ms`.
+///     The controller resends it periodically, so the caller passes its keep-alive interval plus
+///     some slack.
+///   - Otherwise 0: revert to the heat pump's internal sensor.
+/// Unsigned subtraction keeps the age correct across millis() rollover.
+inline float passthrough_remote_temperature(
+    float ha_temperature,
+    float controller_temperature,
+    uint32_t controller_ms,
+    uint32_t now_ms,
+    uint32_t max_age_ms
+) {
+    if (ha_temperature > 0) {
+        return ha_temperature;
+    }
+    if (controller_temperature > 0 && (now_ms - controller_ms) <= max_age_ms) {
+        return controller_temperature;
+    }
+    return 0;
+}
+
+/// Decide whether the upstream controller (PAC) should own the heat pump bus.
+///
+/// Hysteresis rules, so a flapping Home Assistant connection cannot bounce the bus:
+///   - Forced (switch on)           -> always passthrough.
+///   - Currently in passthrough     -> stay until HA has been continuously available
+///                                     for `leave_stable_ms`.
+///   - Currently in normal mode     -> enter once HA has been continuously unavailable
+///                                     for `enter_timeout_ms` (UINT32_MAX = never enter automatically).
+///
+/// @param home_assistant_state_age_ms  Time since HA availability last changed.
+inline bool should_pac_passthrough_be_active(
+    bool passthrough_currently_active,
+    bool passthrough_forced,
+    bool home_assistant_available,
+    uint32_t home_assistant_state_age_ms,
+    uint32_t enter_timeout_ms,
+    uint32_t leave_stable_ms
+) {
+    if (passthrough_forced) {
+        return true;
+    }
+
+    if (passthrough_currently_active) {
+        const bool home_assistant_stable = home_assistant_state_age_ms >= leave_stable_ms;
+        return !home_assistant_available || !home_assistant_stable;
+    }
+
+    const bool automatic_entry_enabled = enter_timeout_ms != UINT32_MAX;
+    const bool home_assistant_timed_out = home_assistant_state_age_ms >= enter_timeout_ms;
+    return !home_assistant_available && automatic_entry_enabled && home_assistant_timed_out;
+}
+
+/// Whether to tear down and re-establish the heat pump session during PAC passthrough.
+///
+/// The trigger is a run of forwarded controller requests that all went unanswered. Silence
+/// alone is not used: the ESP does not poll in passthrough, so a quiet controller looks the
+/// same as a dead link. The counter is reset by any relayed reply.
+///
+/// @param handshake_in_flight         A CONNECT is already waiting for its reply (it has its own retry).
+/// @param unanswered_forwards         Consecutive forwarded requests that timed out.
+/// @param max_unanswered_forwards     Run length that counts as a lost session.
+/// @param since_last_reconnect_ms     Unsigned age of the previous reconnect, rollover safe.
+/// @param min_reconnect_interval_ms   Floor between reconnects, so a failing link cannot storm.
+inline bool should_reconnect_during_passthrough(
+    bool handshake_in_flight,
+    uint8_t unanswered_forwards,
+    uint8_t max_unanswered_forwards,
+    uint32_t since_last_reconnect_ms,
+    uint32_t min_reconnect_interval_ms
+) {
+    if (handshake_in_flight || since_last_reconnect_ms < min_reconnect_interval_ms) {
+        return false;
+    }
+    return unanswered_forwards >= max_unanswered_forwards;
+}
+
+/// Request codes the ESP polls, and therefore can answer for the upstream controller.
+inline constexpr uint8_t kPacCacheableCodes[] = {0x02, 0x03, 0x04, 0x06, 0x09, 0x42, 0x20, 0x22};
+inline constexpr int kPacCacheSlotCount = sizeof(kPacCacheableCodes) / sizeof(kPacCacheableCodes[0]);
+
+/// @return slot index for `code`, or -1 if the code is not cacheable.
+inline int pac_cache_index_for_code(uint8_t code) {
+    for (int slot_index = 0; slot_index < kPacCacheSlotCount; slot_index++) {
+        if (kPacCacheableCodes[slot_index] == code) {
+            return slot_index;
+        }
+    }
+    return -1;
+}
+
+/// Function settings GET code whose cached reply a function SET makes stale:
+/// 0x1F (part 1) -> 0x20, 0x21 (part 2) -> 0x22.
+/// @return the GET code, or 0 if `set_code` is not a function settings SET.
+inline uint8_t functions_get_code_for_set(uint8_t set_code) {
+    switch (set_code) {
+    case 0x1F: return 0x20;
+    case 0x21: return 0x22;
+    default: return 0;
+    }
+}
+
+/// True for the codes the scheduler polls every cycle: the cacheable codes except the function
+/// settings reads (0x20/0x22), which are slow-interval or on-demand and have their own bus claims.
+/// Derived from kPacCacheableCodes so the two cannot drift apart.
+inline bool is_scheduler_polled_code(uint8_t code) {
+    return pac_cache_index_for_code(code) >= 0 &&
+           code != functions_get_code_for_set(0x1F) &&
+           code != functions_get_code_for_set(0x21);
+}
+
+/// True when a cached reply is too old to serve to the controller (the ESP then stays silent).
+/// A reply expires once it is older than `floor_ms`, or than two poll intervals if that is longer:
+/// the cache is refreshed once per poll cycle, so with a long update_interval a fixed floor would
+/// make every entry look stale.
+/// Unsigned subtraction keeps the age correct across millis() rollover. The limit is computed in
+/// 64 bits, so a huge update_interval means "never expires" instead of overflowing.
+/// @param cached_ms           When the reply was cached.
+/// @param update_interval_ms  The poll interval.
+inline bool pac_cache_expired(uint32_t cached_ms, uint32_t now_ms, uint32_t update_interval_ms, uint32_t floor_ms) {
+    const uint64_t two_intervals = static_cast<uint64_t>(update_interval_ms) * 2;
+    const uint64_t max_age_ms = std::max<uint64_t>(floor_ms, two_intervals);
+    return static_cast<uint64_t>(now_ms - cached_ms) > max_age_ms;
+}
+
+/// True for the function settings GET codes (0x20, 0x22). Their cached replies never expire.
+inline bool is_function_settings_get_code(uint8_t code) {
+    return code == functions_get_code_for_set(0x1F) || code == functions_get_code_for_set(0x21);
+}
+
+/// Default of `pac_passthrough_timeout`, and the delay used for dropping Home Assistant's remote
+/// temperature when the option is `never` (see ha_loss_drop_delay_ms()).
+inline constexpr uint32_t kPacDefaultPassthroughTimeoutMs = 60000;
+
+/// How long Home Assistant must have been unavailable before its remote temperature is dropped in
+/// passthrough. This is `pac_passthrough_timeout`, except for `never` (UINT32_MAX): `never` only means
+/// "do not START passthrough automatically". Passthrough can still be active (forced by the switch), and
+/// a dead Home Assistant's last value must not stay active and block the controller's temperature forever.
+inline uint32_t ha_loss_drop_delay_ms(uint32_t passthrough_timeout_ms) {
+    return passthrough_timeout_ms == UINT32_MAX ? kPacDefaultPassthroughTimeoutMs : passthrough_timeout_ms;
+}
+
+/// Whether to drop Home Assistant's remote temperature now (called while in passthrough).
+/// Done once per outage: `already_dropped` is cleared when Home Assistant returns.
+/// @param unavailable_for_ms  Unsigned time since Home Assistant became unavailable.
+inline bool should_drop_remote_temperature_on_ha_loss(
+    bool ha_available,
+    bool already_dropped,
+    uint32_t unavailable_for_ms,
+    uint32_t passthrough_timeout_ms
+) {
+    if (ha_available || already_dropped) {
+        return false;
+    }
+    return unavailable_for_ms >= ha_loss_drop_delay_ms(passthrough_timeout_ms);
+}
+
+/// What the ESP does with a frame from the upstream controller before looking at its command.
+enum class PacFrameGate : uint8_t {
+    SERVE,                   // handle it (answer locally, or forward in passthrough)
+    DROP_DISCONNECT_FORCED,  // `pac_disconnect_switch` is on: the controller is isolated
+    DROP_HP_NOT_CONNECTED,   // the heat pump session is not established yet
+};
+
+/// Gate for every upstream frame, CONNECT (0x5A / 0x5B) included.
+///
+/// The controller is held off until the ESP's own heat pump session is fully established, i.e.
+/// after the standard handshake AND the installer handshake (or its timeout). Passthrough can
+/// start before that. If a controller CONNECT were answered earlier, the ESP could not yet tell whether
+/// the unit supports installer mode, so the controller could end up in a user session on a unit
+/// that would have given it an installer session, and then talk to the heat pump successfully
+/// before it ever retries. Unanswered, it retries its CONNECT and gets the right answer.
+/// The same gate applies while the ESP reconnects to the heat pump.
+inline PacFrameGate pac_frame_gate(bool disconnect_forced, bool hp_session_established) {
+    if (disconnect_forced) {
+        return PacFrameGate::DROP_DISCONNECT_FORCED;
+    }
+    if (!hp_session_established) {
+        return PacFrameGate::DROP_HP_NOT_CONNECTED;
+    }
+    return PacFrameGate::SERVE;
+}
+
+/// What to do with a 0x41 SET from the controller while in passthrough.
+enum class PacPassthroughSetAction : uint8_t {
+    ACK_FUNCTIONS_BLOCKED,        // function SET and `pac_block_functions_set`: ack, do not forward
+    ACK_REMOTE_TEMP_OVERRIDDEN,   // temperature SET while the ESP's remote temperature is active
+    FORWARD,                      // relay to the heat pump
+};
+
+inline PacPassthroughSetAction pac_passthrough_set_action(
+    bool is_functions_set,
+    bool is_remote_temperature_set,
+    bool block_functions_set,
+    bool esp_remote_temperature_active
+) {
+    if (is_functions_set && block_functions_set) {
+        return PacPassthroughSetAction::ACK_FUNCTIONS_BLOCKED;
+    }
+    if (is_remote_temperature_set && esp_remote_temperature_active) {
+        return PacPassthroughSetAction::ACK_REMOTE_TEMP_OVERRIDDEN;
+    }
+    return PacPassthroughSetAction::FORWARD;
+}
+
+/// Everything that stops the ESP from switching INTO passthrough right now.
+struct PassthroughEntryBlockers {
+    bool cycle_running = false;             // a poll cycle is running
+    bool functions_write_pending = false;   // isSetFunctions_: a functions write waits to start or be retried
+    bool wanted_settings_pending = false;   // a Home Assistant settings change is waiting to be sent
+    bool wanted_run_states_pending = false; // a Home Assistant run state change is waiting to be sent
+    bool functions_write_in_flight = false; // a functions write sequence is running
+    bool functions_restore_pending = false; // a power restore holds the cycle
+    bool scheduler_held = false;            // a request holds the cycle (power restore after a read)
+    bool bus_busy = false;                  // a request still waits for its heat pump reply
+};
+
+/// True when nothing is in flight or queued, so switching masters cannot strand a reply or lose a command.
+inline bool is_quiet_for_passthrough_entry(const PassthroughEntryBlockers& blockers) {
+    return !(blockers.cycle_running || blockers.functions_write_pending || blockers.wanted_settings_pending ||
+             blockers.wanted_run_states_pending || blockers.functions_write_in_flight ||
+             blockers.functions_restore_pending || blockers.scheduler_held || blockers.bus_busy);
 }
 
 /// True when a queued user change is too old to still be sent.

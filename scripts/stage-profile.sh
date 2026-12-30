@@ -19,7 +19,7 @@ if [[ $board == esp32c3-wifi ]]; then
             ESP-IDF/lwip/COPYING) from="$IDF_PATH/components/lwip/lwip/COPYING" ;;
             ESP-IDF/*) from="$IDF_PATH/${item#*/}" ;;
             Matter-CN105/*) from="${item#*/}" ;;
-            MitsubishiCN105ESPHome/*) from="components/cn105_core/vendor/$item" ;;
+            MitsubishiCN105ESPHome/*) from="components/cn105/${item#*/}" ;;
             managed-components/*) from="managed_components/${item#*/}" ;;
             mldsa-native/*) from="$build/_deps/mldsa_native-src/${item#*/}" ;;
             *) exit 1 ;;

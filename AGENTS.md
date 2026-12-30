@@ -1,6 +1,6 @@
 # Working on Matter CN105
 
-- The platform-independent CN105 parser and session are in `components/cn105_core/`. Run the host tests from the README for protocol or session changes. Keep the upstream headers, license and recorded revision in sync using the instructions in `components/cn105_core/vendor/MitsubishiCN105ESPHome/UPSTREAM.md`.
+- The platform-independent CN105 parser and session are in `components/cn105_core/`. Run the host tests from the README for protocol or session changes. Keep the upstream headers, license and recorded revision in sync using the instructions in `components/cn105/UPSTREAM.md`.
 - Firmware entry points are in `main/`. `cn105_uart.cpp` handles ESP-IDF UART, `app_matter.cpp` maps state and commands to Matter, and `status_web.cpp` serves the optional embedded `status.html`. Preserve response-confirmed settings and nullable telemetry. The dashboard reads hardware state from `GET /api/state` and requires no external assets.
 - Use ESP-IDF 6.1.1 and the locked ESP-Matter dependencies. Use a separate build directory and generated sdkconfig for each target. For firmware changes, build the affected target and report which hardware behavior was verified.
 - Keep device credentials, commissioning setup files, generated sdkconfigs and device logs out of commits. Read `docs/first-hardware-test.md` and `docs/apple-home-testing.md` before hardware bring-up or OTA. Verify the target, recovery path and exact artifact before an authorized device write.
