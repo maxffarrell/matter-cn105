@@ -90,6 +90,10 @@ else()
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     enable_testing()
+    add_subdirectory(components/cn105)
+    # Preserve strict warnings for project code, not upstream headers.
+    set_property(TARGET cn105_protocol APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+        "${CMAKE_CURRENT_SOURCE_DIR}/components/cn105")
     add_subdirectory(components/cn105_core)
     add_subdirectory(test)
 endif()
